@@ -909,8 +909,8 @@ function createCafeDay_(yymmdd, start, end) {
   var ss = SpreadsheetApp.getActive();
   var date = new Date(2000 + Number(yymmdd.slice(0, 2)), Number(yymmdd.slice(2, 4)) - 1, Number(yymmdd.slice(4, 6)));
   if (isNaN(date.getTime()) || date.getMonth() !== Number(yymmdd.slice(2, 4)) - 1) throw new Error('존재하지 않는 날짜예요.');
-  var dow = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][date.getDay_()];
-  var kdow = ['일', '월', '화', '수', '목', '금', '토'][date.getDay_()];
+  var dow = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][date.getDay()];
+  var kdow = ['일', '월', '화', '수', '목', '금', '토'][date.getDay()];
   var tabName = yymmdd + '(' + dow + ')';
   if (ss.getSheetByName(tabName)) throw new Error('이미 같은 날짜 탭이 있어요: ' + tabName);
 
@@ -986,8 +986,8 @@ function maskName_(n, full) {
   n = normName_(n);
   if (full) return n;
   if (n.length <= 1) return n;
-  if (n.length === 2) return n[0] + '*';
-  return n[0] + new Array(n.length - 1).join('*') + n[n.length - 1];
+  if (n.length === 2) return n[0] + 'ㅇ';
+  return n[0] + new Array(n.length - 1).join('ㅇ') + n[n.length - 1]; // 예) 이ㅇ연
 }
 
 function timeMinutes_(t) { var m = String(t).match(TIME_RE); return m ? Number(m[1]) * 60 + Number(m[2]) : 9999; }
@@ -1954,11 +1954,8 @@ function renderFame() {
   });
   h += '</div><p class="hint" style="text-align:center">점수 = 방문×10 + 현재 연속 출석×3 + 최장 연속 출석×2</p>';
   h += '<h3>특별상</h3><div class="titles">' + st.titles.map(function (t) { return '<div><span>' + t.icon + '</span><b>' + esc(t.title) + '</b>' + esc(t.who) + (t.value ? ' · ' + esc(t.value) : '') + '<br><small>' + esc(t.desc) + '</small></div>'; }).join('') + '</div>';
-  h += '<h3>단골 랭킹 TOP 10</h3><table class="rk"><thead><tr><th>#</th><th>손님 · 별명</th><th>방문</th><th>연속</th><th>최애</th></tr></thead><tbody>';
-  st.ranking.slice(0, 10).forEach(function (p) {
-    h += '<tr><td>' + p.rank + '</td><td>' + esc(p.name) + '<span class="nk">' + esc(p.nick) + '</span></td><td class="n">' + p.visits + '</td><td class="n">' + p.streak + '</td><td>' + esc((MENU_ICON[p.fav] || '') + (MENU_SHORT[p.fav] || p.fav || '')) + '</td></tr>';
-  });
-  h += '</tbody></table>';
+  h += '<h3>단골 랭킹 · 전체 ' + st.ranking.length + '명</h3><p class="hint">10위까지는 실명, 그 아래는 이름 가운데를 ㅇ으로 가려요.</p><table class="rk"><thead><tr><th>#</th><th>손님 · 별명</th><th>방문</th><th>연속</th><th>최애</th></tr></thead><tbody id="rkBody"></tbody></table>' +
+    '<div class="row" style="justify-content:center;margin-top:8px"><button class="b" id="rkMore" hidden></button></div>';
   var mt = st.menuTotals, mx = Math.max.apply(null, Object.keys(mt).map(function (k) { return mt[k]; }).concat([1]));
   h += '<h3>메뉴 인기 순위</h3><div class="bars">' + Object.keys(mt).sort(function (a, c) { return mt[c] - mt[a]; }).map(function (k) {
     return '<div class="bar"><span>' + esc(k) + '</span><div class="tr"><div class="fl" style="width:' + Math.round(mt[k] / mx * 100) + '%"></div></div><span>' + mt[k] + '잔</span></div>'; }).join('') + '</div>';
@@ -1967,6 +1964,18 @@ function renderFame() {
   h += '<h3>나의 단골 카드</h3><form class="row" id="cardForm"><input class="in" id="cardName" placeholder="성함" maxlength="10" value="' + esc(S.lastName) + '"><button class="b" type="submit">카드 보기</button></form><div id="cardOut"></div>';
   b.innerHTML = h;
   b.querySelectorAll('canvas[data-por]').forEach(function (c) { portrait(c, +c.dataset.por); });
+  // 단골 랭킹: 10명 먼저, '더보기'로 20명씩 전체까지
+  var shown = 0;
+  function moreRank(n) {
+    var rows = st.ranking.slice(shown, shown + n).map(function (p) {
+      return '<tr><td>' + p.rank + '</td><td>' + esc(p.name) + '<span class="nk">' + esc(p.nick) + '</span></td><td class="n">' + p.visits + '</td><td class="n">' + p.streak + '</td><td>' + esc((MENU_ICON[p.fav] || '') + (MENU_SHORT[p.fav] || p.fav || '')) + '</td></tr>';
+    }).join('');
+    $('rkBody').insertAdjacentHTML('beforeend', rows); shown += n;
+    var left = st.ranking.length - shown, mb = $('rkMore');
+    mb.hidden = left <= 0; mb.textContent = '더보기 ▼ (' + Math.max(0, left) + '명 더)';
+  }
+  moreRank(10);
+  $('rkMore').onclick = function () { moreRank(20); say(pick(['…다들 소중한 손님이에요.', '한 잔 한 잔, 다 기억하고 있어요.', '순위보다 오는 게 중요해요. …진짜로.'])); };
   $('cardForm').onsubmit = function (e) {
     e.preventDefault(); var n = $('cardName').value.trim(); if (!n) return;
     api('getMyCard', n).then(function (p) {
