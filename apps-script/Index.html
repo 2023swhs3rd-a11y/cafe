@@ -32,9 +32,6 @@ body {
 .top p { margin: 0; color: var(--muted); flex: 1 1 260px; }
 .top h1 svg { width: 26px; height: 26px; vertical-align: -4px; margin-right: 6px; image-rendering: pixelated; shape-rendering: crispEdges; }
 kbd { display: inline-block; min-width: 1.5em; padding: 0 .3em; border: 2px solid currentColor; border-bottom-width: 3px; font-family: inherit; font-size: .85em; line-height: 1.3; text-align: center; }
-.snd { display: flex; gap: 6px; margin-left: auto; }
-.snd .b { font-size: 12px; padding: 2px 8px; box-shadow: 2px 2px 0 #00000066; }
-.snd .b:disabled { opacity: .5; cursor: default; }
 .keys { width: 100%; max-width: var(--stage-w, 100%); color: var(--muted); font-size: 12px; text-align: center; margin-top: 10px; }
 
 main { display: flex; flex-direction: column; align-items: center; }
@@ -204,7 +201,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
 .lock.ok .lk-disp i { background: #6fe08a; border-color: #6fe08a; box-shadow: 0 0 6px #6fe08a; }
 .lock.err { animation: shake .4s steps(4); }
 @keyframes shake { 25% { margin-left: -5px; } 75% { margin-left: 5px; } }
-.lk-msg { min-height: 1.5em; font-size: 11px; line-height: 1.35; text-align: center; color: #b9c4ee; }
+.lk-msg { height: 4.05em; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1.35; text-align: center; color: #b9c4ee; } /* 세 줄 높이로 고정: 문구가 바뀌어도 번호판 크기가 그대로 */
 .lock.err .lk-msg { color: #ff9fb3; } .lock.ok .lk-msg { color: #8ff0a6; }
 .lk-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
 .lk-pad button { font: inherit; font-size: 16px; height: 36px; color: #dfe7ff; background: #3b3f55; border: 2px solid #121a2e; box-shadow: inset 0 -3px 0 #22263a; cursor: pointer; }
@@ -225,7 +222,6 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
   <header class="top">
     <h1><svg viewBox="0 0 13 13" aria-hidden="true"><path fill="#f4f1de" d="M4 0h1v2H4zM7 1h1v2H7z"/><path fill="#2b1d2e" d="M1 4h9v1h2v4h-2v1H9v1H2v-1H1z"/><path fill="#fff8e6" d="M2 5h7v4H8v1H3V9H2z"/><path fill="#9a6240" d="M2 5h7v2H2z"/><path fill="#2b1d2e" d="M10 6h1v2h-1z"/><path fill="#ffd36b" d="M0 11h12v1H0z"/></svg>봉일천고 진로카페</h1>
     <p>선생님들의 아침을 여는 작은 카페. 카페 안을 걸어 다니다가 쿠리만쥬 쌤에게 다가가 보세요.</p>
-    <div class="snd"><button type="button" class="b" id="sndBtn" aria-pressed="false">🔇 소리 꺼짐</button><button type="button" class="b" id="bgmBtn" aria-pressed="true">🎵 음악 켜짐</button></div>
   </header>
   <main>
     <div class="stage" id="stage">
@@ -301,114 +297,7 @@ function api(fn) {
     throw e;
   });
 }
-/* ═════════ 소리: 파일 없이 Web Audio로 직접 만들어요 (기본은 꺼짐, 위쪽 버튼으로 켜기) ═════════ */
-var SND = (function () {
-  var ctx = null, master, sfx, bgm, amb, noiseBuf, on = false, music = true, boilVol = 0, bgmTimer = null, boilTimer = null;
-  try { on = localStorage.getItem('jinro.sound') === 'on'; music = localStorage.getItem('jinro.music') !== 'off'; } catch (e) {}
-  function bus(v) { var g = ctx.createGain(); g.gain.value = v; g.connect(master); return g; }
-  function init() {
-    if (ctx) return true;
-    var AC = window.AudioContext || window.webkitAudioContext; if (!AC) return false;
-    try { ctx = new AC(); } catch (e) { return false; }
-    master = ctx.createGain(); master.gain.value = 0.7; master.connect(ctx.destination);
-    sfx = bus(0.9); bgm = bus(0); amb = bus(0);
-    noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    var d = noiseBuf.getChannelData(0); for (var i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-    startBoil();
-    return true;
-  }
-  function tone(f, t, dur, type, vol, out, glide, atk) {
-    var o = ctx.createOscillator(), g = ctx.createGain();
-    o.type = type || 'square'; o.frequency.setValueAtTime(f, t); if (glide) o.frequency.exponentialRampToValueAtTime(glide, t + dur);
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + (atk || 0.01)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    o.connect(g); g.connect(out || sfx); o.start(t); o.stop(t + dur + 0.05);
-  }
-  function hiss(t, dur, vol, type, freq, q, out) {
-    var s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
-    s.buffer = noiseBuf; s.loop = true; f.type = type || 'bandpass'; f.frequency.value = freq || 1000; f.Q.value = q || 1;
-    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + Math.min(0.08, dur / 3)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    s.connect(f); f.connect(g); g.connect(out || sfx); s.start(t, Math.random()); s.stop(t + dur + 0.05);
-  }
-  var FX = {
-    key: function (t) { tone(1320, t, 0.05, 'square', 0.04); },                                   // 도어락 삑
-    ok: function (t) { [1047, 1319, 1568, 2093].forEach(function (f, i) { tone(f, t + i * 0.07, 0.16, 'triangle', 0.07); }); }, // 띠리링
-    err: function (t) { tone(233, t, 0.12, 'square', 0.06); tone(196, t + 0.15, 0.2, 'square', 0.06); }, // 삐빅
-    door: function (t) {                                                                          // 문 삐걱 + 딸랑 종
-      hiss(t, 0.45, 0.04, 'bandpass', 420, 8); tone(150, t, 0.35, 'sawtooth', 0.012, null, 95);
-      [0.25, 0.34, 0.46, 0.6].forEach(function (d, i) { tone(2637 + (i % 2) * 180, t + d, 0.7, 'sine', 0.05); tone(5274, t + d, 0.25, 'sine', 0.012); });
-    },
-    step: function (t) { hiss(t, 0.05, 0.035, 'lowpass', 520 + Math.random() * 160, 0.8); },   // 저벅
-    order: function (t) { tone(784, t, 0.12, 'triangle', 0.05); tone(1047, t + 0.12, 0.22, 'triangle', 0.05); },
-    pop: function (t) { tone(620, t, 0.07, 'triangle', 0.04, null, 930); },
-    brew: function (t) {                                                                          // 원두 갈기 → 추출 쉬익 → 똑똑
-      hiss(t, 1.0, 0.035, 'bandpass', 2400, 0.7); tone(92, t, 1.0, 'sawtooth', 0.012);
-      hiss(t + 1.1, 2.4, 0.03, 'highpass', 2800, 0.6);
-      for (var i = 0; i < 7; i++) tone(820 + Math.random() * 380, t + 1.4 + i * 0.3, 0.06, 'sine', 0.03, null, 480);
-    }
-  };
-  function play(name) {
-    if (!on || !init()) return;
-    if (ctx.state === 'suspended') ctx.resume();
-    if (FX[name]) FX[name](ctx.currentTime + 0.01);
-  }
-  // 물 끓는 소리: 낮게 깔리는 보글 소리 + 기포. 카운터(바리스타) 가까이 가면 커져요
-  function startBoil() {
-    var s = ctx.createBufferSource(), f = ctx.createBiquadFilter(); s.buffer = noiseBuf; s.loop = true;
-    f.type = 'lowpass'; f.frequency.value = 380; s.connect(f); var g = ctx.createGain(); g.gain.value = 0.05; f.connect(g); g.connect(amb); s.start();
-    boilTimer = setInterval(function () {
-      if (!on || boilVol < 0.05 || document.hidden) return;
-      var t = ctx.currentTime;
-      for (var i = 0; i < 2; i++) tone(260 + Math.random() * 420, t + Math.random() * 0.12, 0.05, 'sine', 0.02 + 0.03 * Math.random(), amb, 120 + Math.random() * 200);
-    }, 110);
-  }
-  function tick(dist) {
-    if (!ctx) return;
-    var v = on ? Math.max(0, Math.min(1, 1 - (dist - 24) / 90)) : 0;
-    if (Math.abs(v - boilVol) > 0.02) { boilVol = v; amb.gain.setTargetAtTime(v * 0.9, ctx.currentTime, 0.3); }
-  }
-  // 배경음악: 잔잔한 로파이 재즈 (일렉트릭 피아노 코드 + 베이스 + 브러시). 72 BPM, 4마디 반복
-  var CH = [[53, 57, 60, 64], [52, 55, 59, 62], [50, 53, 57, 60], [48, 52, 55, 59]], BASS = [41, 40, 38, 36];
-  var MEL = [[72, 0, 0, 69, 0, 67, 0, 0], [71, 0, 67, 0, 64, 0, 0, 0], [69, 0, 0, 65, 0, 64, 62, 0], [64, 0, 0, 0, 67, 0, 0, 0]];
-  var beat = 60 / 72, nextBar = 0, bar = 0;
-  function hz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
-  function schedBar(t, i) {
-    CH[i].forEach(function (m, k) { tone(hz(m), t + k * 0.02, beat * 3.6, 'sine', 0.035, bgm, null, 0.06); tone(hz(m) * 2, t + k * 0.02, beat * 1.2, 'triangle', 0.006, bgm, null, 0.02); });
-    tone(hz(BASS[i]), t, beat * 1.8, 'triangle', 0.07, bgm, null, 0.03); tone(hz(BASS[i] + 7), t + beat * 2, beat * 1.6, 'triangle', 0.05, bgm, null, 0.03);
-    MEL[i].forEach(function (m, k) { if (m) tone(hz(m), t + k * beat / 2 + (k % 2 ? 0.06 : 0), beat * 0.9, 'sine', 0.025, bgm, null, 0.02); });
-    for (var b = 0; b < 4; b++) hiss(t + b * beat + beat / 2 + 0.05, 0.09, 0.012, 'highpass', 6000, 0.5, bgm);
-  }
-  function startBgm() {
-    if (bgmTimer || !ctx) return;
-    nextBar = ctx.currentTime + 0.1;
-    bgmTimer = setInterval(function () {
-      if (document.hidden) return;
-      while (nextBar < ctx.currentTime + 1.5) { schedBar(nextBar, bar % 4); nextBar += beat * 4; bar++; }
-    }, 300);
-  }
-  function stopBgm() { clearInterval(bgmTimer); bgmTimer = null; }
-  function apply() {
-    var b1 = document.getElementById('sndBtn'), b2 = document.getElementById('bgmBtn');
-    if (b1) { b1.textContent = on ? '🔊 소리 켜짐' : '🔇 소리 꺼짐'; b1.setAttribute('aria-pressed', on); }
-    if (b2) { b2.textContent = music ? '🎵 음악 켜짐' : '🎵 음악 꺼짐'; b2.setAttribute('aria-pressed', music); b2.disabled = !on; }
-    if (!ctx) return;
-    var t = ctx.currentTime;
-    sfx.gain.setTargetAtTime(on ? 0.9 : 0, t, 0.05);
-    bgm.gain.setTargetAtTime(on && music ? 0.5 : 0, t, 0.4);
-    if (on && music) startBgm(); else stopBgm();
-    if (!on) amb.gain.setTargetAtTime(0, t, 0.1);
-  }
-  function save() { try { localStorage.setItem('jinro.sound', on ? 'on' : 'off'); localStorage.setItem('jinro.music', music ? 'on' : 'off'); } catch (e) {} }
-  function toggle() { on = !on; if (on && init() && ctx.state === 'suspended') ctx.resume(); save(); apply(); if (on) play('pop'); }
-  function toggleMusic() { music = !music; save(); apply(); }
-  // 브라우저는 사용자가 한 번 누르거나 클릭해야 소리를 낼 수 있어요. 켜 둔 상태로 다시 왔으면 첫 입력 때 시작
-  function wake() { if (on && init()) { if (ctx.state === 'suspended') ctx.resume(); apply(); } }
-  addEventListener('pointerdown', wake, { once: true, capture: true }); addEventListener('keydown', wake, { once: true, capture: true });
-  return { play: play, tick: tick, toggle: toggle, toggleMusic: toggleMusic, apply: apply, get on() { return on; } };
-})();
 var D = { on: true, phase: 'idle', code: '', open: 0, walk: 0, bell: 0, keys: {}, mx: null, my: 0, dir: 'right' }; // 입구 상태
-document.getElementById('sndBtn').addEventListener('click', function () { SND.toggle(); this.blur(); });
-document.getElementById('bgmBtn').addEventListener('click', function () { SND.toggleMusic(); this.blur(); });
-SND.apply();
 var S = { code: '', data: null, day: null, slot: null, menu: null, admin: null, lastName: '' };
 try { S.lastName = localStorage.getItem('jinro.name') || ''; } catch (e) {}
 var $ = function (id) { return document.getElementById(id); };
@@ -895,7 +784,7 @@ function walker(dt) {
     WK.phase = 'order'; WK.wait = 4.5; WK.dir = 'up';
     var line = pick(ORDER_LINES).replace('○○○', '김진로');
     bubbleAt(WK.x, WK.y - 26, line);
-    setTimeout(function () { if (L) bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(ORDER_REPLY), true); SND.play('order'); setTimeout(function () { SND.play('brew'); }, 600); }, 1500);
+    setTimeout(function () { if (L) bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(ORDER_REPLY), true); }, 1500);
   } else if (WK.phase === 'order' && WK.wait <= 0) {
     WK.phase = 'out'; bubbleAt(WK.x, WK.y - 26, pick(LEAVE_LINES)); wkGo(m.x + m.w / 2 + 8, m.y - 3);
   } else if (WK.phase === 'out') {
@@ -1010,7 +899,6 @@ function step(dt) {
     P.moving = moved; if (moved) P.dist += Math.hypot(dx, dy);
   } else if (!(P.path && P.path.length)) P.moving = false;
   P.step = Math.floor(P.dist / 5);
-  var st2 = Math.floor(P.dist / 9); if (st2 !== P.sndStep) { P.sndStep = st2; if (P.moving) SND.play('step'); } // 걸음소리
   walker(dt);
   checkNear();
 }
@@ -1186,7 +1074,6 @@ function closePanel() {
 }
 document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', closePanel); });
 function showPanel(name) {
-  SND.play('pop');
   keys = {}; P.path = null;
   $('stage').classList.add('pop');
   document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('show', p.id === 'p-' + name); p.scrollTop = 0; });
@@ -1309,10 +1196,10 @@ function doReserve() {
       '<div class="r"><span>방문 도장</span><span>' + '★'.repeat(Math.min(res.visits, 10)) + (res.visits > 10 ? '+' : '') + '</span></div>' +
       '<div style="text-align:center;margin-top:6px">*깨끗한* 텀블러 지참!</div></div>';
     var c = L.counter; bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(['주문 들어왔어요!', '…예약 완료.', maskN(name) + ' 선생님, 기억했어요.']), true);
-    S.slot = null; S.menu = null; renderReserve(); $('rResult').innerHTML = rc; confetti(); SND.play('order'); setTimeout(function () { SND.play('brew'); }, 500);
+    S.slot = null; S.menu = null; renderReserve(); $('rResult').innerHTML = rc; confetti();
     say('예약 완료. ' + visitLine(res.visits) + '\n' + res.day.label + ', 그 시간에 꼭 와요.');
   }).catch(function (e) {
-    btn.disabled = false; btn.textContent = '주문 넣기'; say('…앗. ' + e.message); SND.play('err');
+    btn.disabled = false; btn.textContent = '주문 넣기'; say('…앗. ' + e.message);
     api('getDay', S.day.tab).then(function (day) {
       replaceDay(day);
       var s = S.day.slots.filter(function (x) { return x.time === S.slot; })[0];
@@ -1458,7 +1345,6 @@ var lastT = performance.now(), acc = 0;
   if (!D.on || D.phase === 'fade') step(dt);
   frame();
   if (D.on && typeof drawDoor === 'function') drawDoor(dt);
-  if (L && P) SND.tick(D.on ? 999 : Math.hypot(P.x - (L.counter.x + L.counter.w / 2), P.y - L.counter.y)); // 물 끓는 소리 거리
   requestAnimationFrame(loop);
 })(performance.now());
 setInterval(randomBubble, 3200);
@@ -1489,7 +1375,7 @@ var STREET_CAT = { x: -20, dir: 1, wait: 0 };
 var WALKER = { on: false, x: 0, dir: 1, who: 2, wait: 3 }, CAR = { on: false, x: 0, dir: -1, col: '#3f7dd8', wait: 6 };
 // 도어락 번호판을 카페 건물 높이(지붕~바닥선)에 맞춰 건물 오른쪽에 세움. 길(바닥선 아래)로 내려오지 않게
 function fitLock() {
-  var lk = $('lock'), wide = L !== LAYOUTS.tall, key = (wide ? 'w' : 't') + scale;
+  var lk = $('lock'), wide = L !== LAYOUTS.tall, key = (wide ? 'w' : 't') + scale + ':' + lk.offsetHeight;
   if (D.lockKey === key) return;
   if (!wide) { lk.style.left = lk.style.top = lk.style.right = lk.style.transform = lk.style.transformOrigin = ''; D.lockKey = key; return; }
   lk.style.transform = 'none'; lk.style.right = 'auto';
@@ -1786,7 +1672,6 @@ function streetMove(dt, o) {
     D.mx = clampN(D.mx + dx / n * sp, 6, L.W - 6);
     D.my = clampN(D.my + dy / n * sp, doorLane ? G + 1 : minY, maxY);
     D.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'); D.moving = true;
-    D.sndDist = (D.sndDist || 0) + sp; if (D.sndDist > 9) { D.sndDist = 0; SND.play('step'); }
   } else D.moving = false;
   D.near = Math.abs(D.mx - o.dcx) < 24 && D.my <= G + 16;
   var atDoor = Math.abs(D.mx - o.dcx) < 9 && D.my <= G + 5;
@@ -1807,7 +1692,7 @@ function lockMsg(t, cls) { var l = $('lock'); l.classList.remove('err', 'ok'); i
 function press(k) {
   if (!D.on || D.phase !== 'idle' || D.busy) return;
   var btn = $('lkPad').querySelector('[data-k="' + k + '"]');
-  if (btn) { btn.classList.add('hit'); setTimeout(function () { btn.classList.remove('hit'); }, 120); } SND.play('key');
+  if (btn) { btn.classList.add('hit'); setTimeout(function () { btn.classList.remove('hit'); }, 120); }
   if (k === 'del') { D.prefilled = false; D.unlocked = false; D.code = D.code.slice(0, -1); lockShow(); return; }
   if (k === 'ok') { if (D.free) openDoor(''); else if (D.unlocked) openDoor(S.code); else if (D.code.length === 4) tryCode(D.code, true); else lockMsg('네 자리를 모두 눌러 주세요'); return; }
   if (D.prefilled || D.unlocked) { D.code = ''; D.prefilled = false; D.unlocked = false; }
@@ -1816,7 +1701,6 @@ function press(k) {
   if (D.code.length === 4) lockMsg('열기(Enter)를 누르거나 문을 클릭해요');
 }
 function openDoor(code, msg) {
-  SND.play('ok'); setTimeout(function () { SND.play('door'); }, 300);
   S.code = code; D.code = '0000'; lockShow(); lockMsg(msg || '띠리링~ 입장합니다', 'ok'); say('…입장합니다. 어서 와요.', '도어락');
   D.phase = 'open'; D.bell = 1.2; D.sx = D.mx; D.sy = D.my; D.keys = {}; D.target = null;
   ME = makeMe(S.lastName || '선생님');
@@ -1837,7 +1721,7 @@ function tryCode(code, andEnter) {
       if (andEnter) openDoor(code); else unlockedMsg();
       return;
     }
-    SND.play('err'); lockMsg(pick(['삐빅! 암호가 달라요', '삐빅! …안에서 쿠리만쥬 쌤이 고개를 젓는다', '삐빅! 교무실 공지를 다시 확인해 봐요']), 'err');
+    lockMsg(pick(['삐빅! 암호가 달라요', '삐빅! …안에서 쿠리만쥬 쌤이 고개를 젓는다', '삐빅! 교무실 공지를 다시 확인해 봐요']), 'err');
     D.prefilled = false; setTimeout(function () { D.code = ''; lockShow(); }, 700);
   }).catch(function (e) { D.busy = false; D.code = ''; lockShow(); lockMsg('연결이 불안정해요. 다시 눌러 주세요', 'err'); });
 }
