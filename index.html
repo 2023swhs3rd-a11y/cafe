@@ -1104,6 +1104,15 @@ var MENU_ICON = { '(HOT)아메리카노': '🔥', '(ICED)아메리카노': '🧊
 /* ═════════ 예약 ═════════ */
 function notYet(day) { return !!(day && day.opensAt && day.opensAt > Date.now()); }
 function openLabel(ms) { var t = new Date(ms + 9 * 3600000); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate() + '(' + '일월화수목금토'[t.getUTCDay()] + ') ' + ('0' + t.getUTCHours()).slice(-2) + ':' + ('0' + t.getUTCMinutes()).slice(-2); }
+// 예약 시작 시각이 지나면 화면을 열어 둔 채로도 자동으로 풀어 줌
+setInterval(function () {
+  if (!S.data || !S.day || !S.day.opensAt || S.day.opensAt > Date.now() || S.day.openedSeen) return;
+  S.day.openedSeen = true;
+  api('getDay', S.day.tab).then(function (day) {
+    replaceDay(day);
+    if ($('p-reserve').classList.contains('show')) { renderReserve(); if (!notYet(day)) say('…예약 시작했어요. 자리 금방 차요, 서둘러요.'); }
+  }).catch(function () {});
+}, 5000);
 function freeSeats(day) { var n = 0; day.slots.forEach(function (s) { s.seats.forEach(function (x) { if (!x.taken) n++; }); }); return n; }
 function renderReserve() {
   var d = S.data, body = $('reserveBody');
@@ -1111,8 +1120,8 @@ function renderReserve() {
   if (!S.day) S.day = d.openDays.filter(function (x) { return !notYet(x); })[0] || d.openDays[0];
   var h = '<p class="hint">① 성함 (본인만, 대리 입력 불가)</p><input class="in" id="rName" placeholder="성함" maxlength="10" value="' + esc(S.lastName) + '" autocomplete="name">';
   h += '<p class="hint">② 날짜</p><div class="row">';
-  d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + (notYet(day) ? ' · 🔒 ' + openLabel(day.opensAt) + ' 오픈' : ' · ' + freeSeats(day) + '석') + '</button>'; });
-  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
+  d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + (notYet(day) ? ' · 🔒 ' + openLabel(day.opensAt) + ' 오픈' : freeSeats(day) ? ' · ' + freeSeats(day) + '석' : ' · 마감') + '</button>'; });
+  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.</div>' : !freeSeats(S.day) ? '<div class="soon">🙏 <b>' + esc(S.day.label) + '</b>은 모두 마감됐어요. 다른 날짜를 골라 주세요. 취소가 생기면 빈자리가 다시 보여요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
   var me = S.lastName ? maskN(S.lastName) : '';
   S.day.slots.forEach(function (s, i) {
     var free = s.seats.filter(function (x) { return !x.taken; }).length;
@@ -1130,7 +1139,12 @@ function renderReserve() {
   h += '</div><div class="row" style="justify-content:flex-end;margin-top:12px"><button class="b go" id="rGo">주문 넣기</button></div><div id="rResult"></div>';
   body.innerHTML = h;
   body.querySelectorAll('canvas[data-cup]').forEach(function (c) { drawCup(c, c.dataset.cup); });
-  body.querySelectorAll('[data-day]').forEach(function (b) { b.onclick = function () { S.day = d.openDays[+b.dataset.day]; S.slot = null; keepName(); renderReserve(); say(S.day.label + '. 좋아요, 시간 골라요.'); }; });
+  body.querySelectorAll('[data-day]').forEach(function (b) { b.onclick = function () {
+    S.day = d.openDays[+b.dataset.day]; S.slot = null; keepName(); renderReserve();
+    say(notYet(S.day) ? '…' + S.day.label + '은 ' + openLabel(S.day.opensAt) + '부터 예약 받아요.' : !freeSeats(S.day) ? '…' + S.day.label + '은 다 찼어요. 다른 날 봐요.' : S.day.label + '. 좋아요, 시간 골라요.');
+    var tab = S.day.tab; // 최신 현황으로 한 번 더 새로고침
+    api('getDay', tab).then(function (day) { replaceDay(day); if (S.day && S.day.tab === tab && $('p-reserve').classList.contains('show')) renderReserve(); }).catch(function () {});
+  }; });
   body.querySelectorAll('[data-slot]').forEach(function (b) { b.onclick = function () { S.slot = S.day.slots[+b.dataset.slot].time; keepName(); renderReserve(); say(S.slot + '. ' + pick(['…늦지 말아요.', '알람 맞춰 둬요.', '그 시간, 기억해 둘게요.'])); }; });
   body.querySelectorAll('[data-menu]').forEach(function (b) { b.onclick = function () { S.menu = d.menus[+b.dataset.menu]; keepName(); renderReserve(); say(pick(LINES.menu[S.menu] || ['좋은 선택.'])); }; });
   $('rGo').onclick = doReserve;
@@ -1165,7 +1179,13 @@ function doReserve() {
     say('예약 완료. ' + visitLine(res.visits) + '\n' + res.day.label + ', 그 시간에 꼭 와요.');
   }).catch(function (e) {
     btn.disabled = false; btn.textContent = '주문 넣기'; say('…앗. ' + e.message);
-    api('getDay', S.day.tab).then(function (day) { replaceDay(day); renderReserve(); }).catch(function () {});
+    api('getDay', S.day.tab).then(function (day) {
+      replaceDay(day);
+      var s = S.day.slots.filter(function (x) { return x.time === S.slot; })[0];
+      if (s && !s.seats.some(function (x) { return !x.taken; })) S.slot = null; // 방금 찬 시간은 선택 해제
+      renderReserve();
+      if (!freeSeats(S.day)) say('…' + S.day.label + '은 방금 다 찼어요. 다른 날 봐요.');
+    }).catch(function () {});
   });
 }
 
