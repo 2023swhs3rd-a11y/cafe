@@ -201,7 +201,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
 .lock.ok .lk-disp i { background: #6fe08a; border-color: #6fe08a; box-shadow: 0 0 6px #6fe08a; }
 .lock.err { animation: shake .4s steps(4); }
 @keyframes shake { 25% { margin-left: -5px; } 75% { margin-left: 5px; } }
-.lk-msg { min-height: 1.5em; font-size: 11px; line-height: 1.35; text-align: center; color: #b9c4ee; }
+.lk-msg { height: 4.05em; overflow: hidden; display: flex; align-items: center; justify-content: center; font-size: 11px; line-height: 1.35; text-align: center; color: #b9c4ee; } /* 세 줄 높이로 고정: 문구가 바뀌어도 번호판 크기가 그대로 */
 .lock.err .lk-msg { color: #ff9fb3; } .lock.ok .lk-msg { color: #8ff0a6; }
 .lk-pad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 6px; }
 .lk-pad button { font: inherit; font-size: 16px; height: 36px; color: #dfe7ff; background: #3b3f55; border: 2px solid #121a2e; box-shadow: inset 0 -3px 0 #22263a; cursor: pointer; }
@@ -1376,7 +1376,7 @@ var STREET_CAT = { x: -20, dir: 1, wait: 0 };
 var WALKER = { on: false, x: 0, dir: 1, who: 2, wait: 3 }, CAR = { on: false, x: 0, dir: -1, col: '#3f7dd8', wait: 6 };
 // 도어락 번호판을 카페 건물 높이(지붕~바닥선)에 맞춰 건물 오른쪽에 세움. 길(바닥선 아래)로 내려오지 않게
 function fitLock() {
-  var lk = $('lock'), wide = L !== LAYOUTS.tall, key = (wide ? 'w' : 't') + scale;
+  var lk = $('lock'), wide = L !== LAYOUTS.tall, key = (wide ? 'w' : 't') + scale + ':' + lk.offsetHeight;
   if (D.lockKey === key) return;
   if (!wide) { lk.style.left = lk.style.top = lk.style.right = lk.style.transform = lk.style.transformOrigin = ''; D.lockKey = key; return; }
   lk.style.transform = 'none'; lk.style.right = 'auto';
