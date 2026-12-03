@@ -210,6 +210,9 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
 .lk-keep input { accent-color: #7fd3ff; margin: 0; }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
 @media (max-width: 520px) { .menu-bar .b { min-width: 40%; } .bars .bar { grid-template-columns: 84px 1fr 40px; } .srow { grid-template-columns: 44px 1fr 1fr; } }
+@media (max-height: 860px) and (min-width: 600px) {
+  .top { padding: 8px 0 8px; } .top h1 { font-size: 19px; } .top p { font-size: 12px; }
+}
 </style>
 </head>
 <body>
@@ -1193,7 +1196,15 @@ function pickLayout() {
   var avail = Math.min(document.querySelector('.page').clientWidth - 48, 984);
   var tall = avail < 600;
   var nl = tall ? LAYOUTS.tall : LAYOUTS.wide;
-  var s = avail / nl.W; scale = s >= 2 ? Math.floor(s * 2) / 2 : s;
+  var s = avail / nl.W;
+  if (!tall) {
+    // 노트북처럼 세로가 짧은 화면: 그림 + 대화창 + 메뉴 버튼이 스크롤 없이 한 화면에 들어오도록 높이에 맞춰 줄임
+    var top = $('stage').getBoundingClientRect().top + (window.scrollY || 0);
+    var mb = document.querySelector('.menu-bar');
+    var below = 14 + Math.max(84, $('talk').offsetHeight) + 12 + Math.max(40, mb ? mb.offsetHeight : 40) + 14;
+    s = Math.max(1.5, Math.min(s, (window.innerHeight - top - below - 8) / nl.H));
+  }
+  scale = s >= 2 ? Math.floor(s * 4) / 4 : s;
   var changed = nl !== L; L = nl;
   cv.width = L.W; cv.height = L.H; bg.width = L.W; bg.height = L.H;
   cv.style.width = Math.round(L.W * scale) + 'px'; cv.style.height = Math.round(L.H * scale) + 'px';
