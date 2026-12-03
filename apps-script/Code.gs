@@ -12,6 +12,11 @@ var CONFIG = {
   MENUS: ['(HOT)아메리카노', '(ICED)아메리카노', '(ICED)라떼', '(ICED)오트라떼'],
   // 예약 마감: 당일 이 시각(HH:mm) 이후에는 그 날짜 예약/취소 불가. 빈 문자열이면 제한 없음.
   SAME_DAY_CUTOFF: '08:00',
+  // 오픈일별 예약 시작 시각(한국 시간). 이 시각 전에는 날짜만 보이고 예약은 안 돼요.
+  // 관리자 화면에서 새 오픈일을 만들 때 정할 수도 있어요(그 값이 우선).
+  BOOKING_OPENS: {
+    '261207(MON)': '2026-12-04 13:30'
+  },
   // 한 사람이 하루에 예약할 수 있는 잔 수
   MAX_PER_PERSON_PER_DAY: 1,
   // 예약 불가 명단(노쇼 3회 등)을 적는 탭 이름. A열에 이름을 적으면 예약이 막힙니다. 탭이 없으면 무시.
@@ -93,7 +98,7 @@ var PUBLIC_ = {
   getMyHistory: function (a) { return getMyHistory_(a); },
   getMyCard: function (a) { return getMyCard_(a); },
   adminLogin: function (a) { return adminLogin_(a); },
-  adminCreateDay: function (a, b, c, d) { return adminCreateDay_(a, b, c, d); },
+  adminCreateDay: function (a, b, c, d, e) { return adminCreateDay_(a, b, c, d, e); },
   adminGetDay: function (a, b) { return adminGetDay_(a, b); }
 };
 function cafe(code, fn, args) {
@@ -154,6 +159,8 @@ function reserve_(tabName, time, name, menu) {
     var day = parseSheet_(sh);
     checkCutoff_(day);
     if (!day.hasMenu) throw new Error('이 날짜는 메뉴 선택 양식이 아니라서 시트에서 직접 신청해 주세요.');
+    var opens = bookingOpensAt_(tabName);
+    if (opens) throw new Error('아직 예약 전이에요. ' + Utilities.formatDate(new Date(opens), CONFIG.TIMEZONE, 'M/d HH:mm') + '부터 예약할 수 있어요.');
 
     var mine = 0;
     day.slots.forEach(function (s) {
@@ -254,6 +261,7 @@ function getMyCard_(name) {
     var st = computeStats_(readAllDays_());
     var me = st.ranking.filter(function (p) { return p.name === n; })[0];
     if (!me) return null;
+    me.name = saved(me.name);
     me.totalPeople = st.totalPeople;
     me.totalDays = st.totalDays;
     return me;
@@ -301,15 +309,15 @@ function parseSheet_(sh) {
   };
 }
 
-/** 클라이언트로 보낼 때: 시트처럼 예약자 이름을 그대로 보여 줌(예약 화면에서 서로 확인) */
+/** 클라이언트로 보낼 때: 예약자 이름은 가운데를 가려서(이ㅇ연) 보여 줌. 실명은 관리자 화면에서만 */
 function publicDay_(d) {
   return {
-    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu,
+    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu, opensAt: bookingOpensAt_(d.tab),
     slots: d.slots.map(function (s) {
       return {
         time: s.time,
         seats: s.seats.map(function (seat) {
-          return seat.name ? { taken: true, who: normName_(seat.name), menu: seat.menu } : { taken: false };
+          return seat.name ? { taken: true, who: maskName_(seat.name), menu: seat.menu } : { taken: false };
         })
       };
     })
@@ -382,11 +390,11 @@ function computeStats_(days) {
   });
   list.forEach(function (p, i) { p.rank = i + 1; p.nick = makeNickname_(p, total); });
 
-  var titles = makeTitles_(list); // 특별상은 실명으로
+  var titles = makeTitles_(list);
   return {
     totalDays: total, totalCups: list.reduce(function (s, p) { return s + p.visits; }, 0),
     totalPeople: list.length, menuTotals: menuTotals, perDay: perDay,
-    ranking: list.map(function (p) { p.name = maskName_(p.name, p.rank <= 10); return p; }),
+    ranking: list.map(function (p) { p.name = maskName_(p.name); return p; }),
     titles: titles
   };
 }
@@ -426,7 +434,7 @@ function makeTitles_(list) {
   }
   var t = [];
   var add = function (icon, title, desc, hit, unit) {
-    if (hit) t.push({ icon: icon, title: title, desc: desc, who: hit.p.name, value: hit.v + unit });
+    if (hit) t.push({ icon: icon, title: title, desc: desc, who: maskName_(hit.p.name), value: hit.v + unit });
   };
   add('🏃', '얼리버드상', '8:30~8:40 첫 타임 단골', top(function (p) { return p.early; }), '회');
   add('🔥', '개근상', '가장 오래 연속 출석', top(function (p) { return p.bestStreak; }), '연속');
@@ -465,12 +473,19 @@ function checkAdmin_(pw) {
 function adminLogin_(pw) { checkAdmin_(pw); return true; }
 
 /** 웹앱 관리자 화면: 새 오픈일 만들기 */
-function adminCreateDay_(pw, yymmdd, start, end) {
+function adminCreateDay_(pw, yymmdd, start, end, opensAt) {
   checkAdmin_(pw);
+  var from = 0;
+  if (opensAt) {
+    var m = String(opensAt).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/);
+    if (!m) throw new Error('예약 시작 시각을 다시 골라 주세요.');
+    from = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]);
+  }
   var lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
     var tab = createCafeDay_(yymmdd, start, end);
+    if (from) PropertiesService.getScriptProperties().setProperty('OPEN_FROM_' + tab, String(from));
     return { ok: true, tab: tab, day: publicDay_(parseSheet_(SpreadsheetApp.getActive().getSheetByName(tab))) };
   } finally { lock.releaseLock(); }
 }
@@ -571,14 +586,23 @@ function computeStatsRaw_() {
 
 /* ---------------- 유틸 ---------------- */
 
+/** 예약 시작 시각(ms). 이미 지났거나 정해지지 않았으면 0 */
+function bookingRaw_(tab) {
+  var p = PropertiesService.getScriptProperties().getProperty('OPEN_FROM_' + tab);
+  if (p) return Number(p) || 0;
+  var s = CONFIG.BOOKING_OPENS && CONFIG.BOOKING_OPENS[tab];
+  var m = s && String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]) : 0; // 한국 시간 → UTC
+}
+function bookingOpensAt_(tab) { var t = bookingRaw_(tab); return t > Date.now() ? t : 0; }
+
 function cleanName_(n) { return String(n || '').replace(/[\r\n\t]/g, '').trim(); }
 /** 비교용 이름: 괄호 표기(예: 이은지(특))와 공백 제거 */
 function normName_(n) { return String(n || '').replace(/\(.*?\)/g, '').replace(/\s+/g, '').trim(); }
 
 /** 개인정보 보호용 이름 가림: 김대현 → 김*현. full=true 이면 그대로(순위 상위권 표시용) */
-function maskName_(n, full) {
+function maskName_(n) {
   n = normName_(n);
-  if (full) return n;
   if (n.length <= 1) return n;
   if (n.length === 2) return n[0] + 'ㅇ';
   return n[0] + new Array(n.length - 1).join('ㅇ') + n[n.length - 1]; // 예) 이ㅇ연

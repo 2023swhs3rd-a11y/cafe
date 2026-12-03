@@ -85,6 +85,7 @@ main { display: flex; flex-direction: column; align-items: center; }
 .b.go { background: var(--gold); font-weight: 700; }
 .b[disabled] { opacity: .45; cursor: not-allowed; transform: none; }
 .menu-bar .b { flex: 1 1 0; min-width: 110px; }
+body.atdoor .menu-bar { display: none; } /* 카페에 들어오기 전에는 1~4 메뉴를 숨김 */
 
 .panel { position: absolute; left: 4%; right: 4%; top: 5%; bottom: 5%; z-index: 6; overflow: auto; padding: 0 16px 18px; background: var(--paper); color: var(--ink);
   border: 3px solid var(--ink); box-shadow: 4px 4px 0 #00000088; display: none; word-break: keep-all; font-size: 13px; overscroll-behavior: contain; }
@@ -161,6 +162,7 @@ table.rk .nk { display: block; font-size: 11px; color: var(--soft); }
 .rules li:last-child { border-bottom: 0; }
 .rules li::before { content: ''; position: absolute; left: 3px; top: 14px; width: 6px; height: 6px; background: var(--red); box-shadow: 1px 1px 0 var(--ink); }
 .err { color: var(--red); }
+.soon { border: 3px dashed var(--wood); background: #fdf0dc; color: var(--ink); padding: 6px 10px; margin: 6px 0; font-size: 12px; }
 .loading { text-align: center; padding: 14px; color: var(--soft); }
 footer { text-align: center; color: var(--muted); font-size: 11px; margin-top: 22px; }
 footer button { font: inherit; background: none; border: 0; color: var(--muted); text-decoration: underline; cursor: pointer; }
@@ -215,7 +217,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
 }
 </style>
 </head>
-<body>
+<body class="atdoor">
 <div class="page">
   <header class="top">
     <h1><svg viewBox="0 0 13 13" aria-hidden="true"><path fill="#f4f1de" d="M4 0h1v2H4zM7 1h1v2H7z"/><path fill="#2b1d2e" d="M1 4h9v1h2v4h-2v1H9v1H2v-1H1z"/><path fill="#fff8e6" d="M2 5h7v4H8v1H3V9H2z"/><path fill="#9a6240" d="M2 5h7v2H2z"/><path fill="#2b1d2e" d="M10 6h1v2h-1z"/><path fill="#ffd36b" d="M0 11h12v1H0z"/></svg>봉일천고 진로카페</h1>
@@ -929,7 +931,7 @@ var tagEl = null, hintEl = null, HOVER = matchMedia('(hover: hover)').matches;
 function moveTags() {
   var host = $('bubbles'); if (!host) return;
   if (!tagEl || !tagEl.isConnected) { tagEl = document.createElement('div'); tagEl.className = 'nametag'; host.appendChild(tagEl); }
-  tagEl.textContent = S.lastName || '나';
+  tagEl.textContent = S.lastName ? maskN(S.lastName) : '나';
   tagEl.style.left = (P.x * scale) + 'px'; tagEl.style.top = ((P.y - 26) * scale) + 'px';
   if (!hintEl || !hintEl.isConnected) { hintEl = document.createElement('div'); hintEl.className = 'hintb'; host.appendChild(hintEl); }
   var ht = P.near === 'barista' ? 'Enter 말 걸기 · 1 예약' : P.near === 'cork' ? 'Enter 게시판 보기' : P.near === 'menu' ? 'Enter 예약하기' : '';
@@ -1001,10 +1003,17 @@ function contextLine() {
   if (h >= 15 && h < 17) out.push('오후 졸음 시간이네요. 내일 아침 커피로 버텨요.');
   return out;
 }
+/* 이름 가운데 가리기: 이ㅇ연 (서버 maskName_과 같은 규칙) */
+function maskN(n) {
+  n = String(n || '').replace(/\(.*?\)/g, '').replace(/\s+/g, '');
+  if (n.length <= 1) return n;
+  if (n.length === 2) return n[0] + 'ㅇ';
+  return n[0] + new Array(n.length - 1).join('ㅇ') + n[n.length - 1];
+}
 function personalLine() {
   if (!S.lastName || !S.data) return null;
-  var n = S.lastName.replace(/\s+/g, ''), p = S.data.stats.ranking.filter(function (x) { return x.name === n; })[0];
-  if (!p) return S.lastName + ' 선생님, 처음 보는 얼굴이네요. …환영해요.';
+  var n = maskN(S.lastName), p = S.data.stats.ranking.filter(function (x) { return x.name === n; })[0];
+  if (!p) return n + ' 선생님, 처음 보는 얼굴이네요. …환영해요.';
   if (p.rank === 1) return '1등 단골 ' + n + ' 선생님 오셨네요. …레드카펫이라도 깔까요?';
   if (p.rank <= 3) return n + ' 선생님, 단골 ' + p.rank + '위. 1위 자리, 노려볼 만해요.';
   if (p.streak >= 3) return n + ' 선생님, 벌써 ' + p.streak + '번 연속이에요. …흥, 대단하네요.';
@@ -1093,21 +1102,23 @@ var MENU_DESC = { '(HOT)아메리카노': '뜨끈, 기본 투샷', '(ICED)아메
 var MENU_ICON = { '(HOT)아메리카노': '🔥', '(ICED)아메리카노': '🧊', '(ICED)라떼': '🧊', '(ICED)오트라떼': '🧊' };
 
 /* ═════════ 예약 ═════════ */
+function notYet(day) { return !!(day && day.opensAt && day.opensAt > Date.now()); }
+function openLabel(ms) { var t = new Date(ms + 9 * 3600000); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate() + '(' + '일월화수목금토'[t.getUTCDay()] + ') ' + ('0' + t.getUTCHours()).slice(-2) + ':' + ('0' + t.getUTCMinutes()).slice(-2); }
 function freeSeats(day) { var n = 0; day.slots.forEach(function (s) { s.seats.forEach(function (x) { if (!x.taken) n++; }); }); return n; }
 function renderReserve() {
   var d = S.data, body = $('reserveBody');
   if (!d.openDays.length) { body.innerHTML = '<p>아직 열린 날이 없어요. 원두 볶는 중…<br><span class="hint">오픈일이 정해지면 여기에 나타나요.</span></p>'; return; }
-  if (!S.day) S.day = d.openDays[0];
+  if (!S.day) S.day = d.openDays.filter(function (x) { return !notYet(x); })[0] || d.openDays[0];
   var h = '<p class="hint">① 성함 (본인만, 대리 입력 불가)</p><input class="in" id="rName" placeholder="성함" maxlength="10" value="' + esc(S.lastName) + '" autocomplete="name">';
   h += '<p class="hint">② 날짜</p><div class="row">';
-  d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + ' · ' + freeSeats(day) + '석</button>'; });
-  h += '</div><p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
-  var me = (S.lastName || '').replace(/\s+/g, '');
+  d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + (notYet(day) ? ' · 🔒 ' + openLabel(day.opensAt) + ' 오픈' : ' · ' + freeSeats(day) + '석') + '</button>'; });
+  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
+  var me = S.lastName ? maskN(S.lastName) : '';
   S.day.slots.forEach(function (s, i) {
     var free = s.seats.filter(function (x) { return !x.taken; }).length;
     var cells = s.seats.map(function (x) {
       if (!x.taken) return '<span class="st">빈자리</span>';
-      var mine = me && String(x.who).replace(/\(.*?\)|\s+/g, '') === me;
+      var mine = me && String(x.who) === me;
       return '<span class="st tk' + (mine ? ' mine' : '') + '" title="' + esc(x.who + ' · ' + (x.menu || '')) + '">' + esc(x.who) + ' <small>' + esc((MENU_ICON[x.menu] || '') + (MENU_SHORT[x.menu] || '')) + '</small></span>';
     }).join('');
     h += '<button class="b srow' + (free ? '' : ' full') + (S.slot === s.time ? ' on' : '') + '" data-slot="' + i + '"' + (free ? '' : ' disabled') + ' aria-label="' + esc(s.time) + ' 빈자리 ' + free + '"><span class="tm">' + esc(s.time) + '</span>' + cells + '</button>';
@@ -1125,7 +1136,7 @@ function renderReserve() {
   $('rGo').onclick = doReserve;
   var rn = $('rName');
   rn.oninput = function () { S.lastName = rn.value.trim(); };
-  rn.onchange = function () { S.lastName = rn.value.trim(); renderReserve(); if (S.lastName) say(S.lastName + ' 선생님. ' + pick(['…기억해 둘게요.', '이름 예쁘네요. …흥.', '노란 칸이 선생님 예약이에요.'])); };
+  rn.onchange = function () { S.lastName = rn.value.trim(); renderReserve(); if (S.lastName) say(maskN(S.lastName) + ' 선생님. ' + pick(['…기억해 둘게요.', '이름 예쁘네요. …흥.', '노란 칸이 선생님 예약이에요.'])); };
 }
 function keepName() { var n = $('rName'); if (n) S.lastName = n.value.trim(); }
 function replaceDay(day) {
@@ -1138,17 +1149,18 @@ function doReserve() {
   if (!S.slot) return say('시간부터 골라요.');
   if (!name) return say('성함 알려 줘야 컵에 이름 쓰죠.');
   if (!S.menu) return say('메뉴는요? 오늘은 뭐가 당겨요?');
+  if (notYet(S.day)) return say('…이 날은 ' + openLabel(S.day.opensAt) + '부터 예약 받아요. 조금만 기다려요.');
   var btn = $('rGo'); btn.disabled = true; btn.textContent = '주문 넣는 중…'; say('주문 받았어요. 잠깐만요.');
   api('reserve', S.day.tab, S.slot, name, S.menu).then(function (res) {
     try { localStorage.setItem('jinro.name', name); } catch (e) {}
     ME = makeMe(name);
     replaceDay(res.day);
     var rc = '<div class="receipt"><b>진로카페 예약 영수증</b><div class="ln"></div>' +
-      '<div class="r"><span>손님</span><span>' + esc(name) + ' 선생님</span></div><div class="r"><span>날짜</span><span>' + esc(res.day.label) + '</span></div>' +
+      '<div class="r"><span>손님</span><span>' + esc(maskN(name)) + ' 선생님</span></div><div class="r"><span>날짜</span><span>' + esc(res.day.label) + '</span></div>' +
       '<div class="r"><span>시간</span><span>' + esc(S.slot) + '</span></div><div class="r"><span>메뉴</span><span>' + esc(S.menu) + '</span></div><div class="ln"></div>' +
       '<div class="r"><span>방문 도장</span><span>' + '★'.repeat(Math.min(res.visits, 10)) + (res.visits > 10 ? '+' : '') + '</span></div>' +
       '<div style="text-align:center;margin-top:6px">*깨끗한* 텀블러 지참!</div></div>';
-    var c = L.counter; bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(['주문 들어왔어요!', '…예약 완료.', name + ' 선생님, 기억했어요.']), true);
+    var c = L.counter; bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(['주문 들어왔어요!', '…예약 완료.', maskN(name) + ' 선생님, 기억했어요.']), true);
     S.slot = null; S.menu = null; renderReserve(); $('rResult').innerHTML = rc; confetti();
     say('예약 완료. ' + visitLine(res.visits) + '\n' + res.day.label + ', 그 시간에 꼭 와요.');
   }).catch(function (e) {
@@ -1257,15 +1269,15 @@ function renderAdmin() {
   var times = []; for (var t = 7 * 60; t <= 17 * 60; t += 10) times.push(Math.floor(t / 60) + ':' + ('0' + t % 60).slice(-2));
   var opt = function (sel) { return times.map(function (x) { return '<option' + (x === sel ? ' selected' : '') + '>' + x + '</option>'; }).join(''); };
   b.innerHTML = '<h3>새 오픈일 만들기</h3><p class="hint">가장 최근 날짜 탭을 양식으로 복사해 새 탭을 만들어요. 기존 탭은 건드리지 않아요.</p>' +
-    '<form class="row" id="newDay"><label>날짜 <input class="in" type="date" id="ndDate" required></label><label>시작 <select class="in" id="ndStart">' + opt('8:30') + '</select></label><label>끝 <select class="in" id="ndEnd">' + opt('10:50') + '</select></label><button class="b go" type="submit">오픈!</button></form><div id="ndMsg"></div>' +
+    '<form class="row" id="newDay"><label>날짜 <input class="in" type="date" id="ndDate" required></label><label>시작 <select class="in" id="ndStart">' + opt('8:30') + '</select></label><label>끝 <select class="in" id="ndEnd">' + opt('10:50') + '</select></label><label>예약 시작 <input class="in" type="datetime-local" id="ndOpen"></label><button class="b go" type="submit">오픈!</button></form><p class="hint">예약 시작을 비워 두면 바로 예약을 받아요.</p><div id="ndMsg"></div>' +
     '<h3>예약 현황 (실명)</h3><div class="row">' + S.data.openDays.map(function (d, i) { return '<button class="b" data-adm="' + i + '">' + esc(d.label) + '</button>'; }).join('') + '</div><div id="admDay"></div>';
   $('newDay').onsubmit = function (e) {
     e.preventDefault(); var v = $('ndDate').value; if (!v) return;
     $('ndMsg').innerHTML = '<div class="loading">탭 만드는 중…</div>';
-    api('adminCreateDay', S.admin, v.slice(2, 4) + v.slice(5, 7) + v.slice(8, 10), $('ndStart').value, $('ndEnd').value).then(function (res) {
+    api('adminCreateDay', S.admin, v.slice(2, 4) + v.slice(5, 7) + v.slice(8, 10), $('ndStart').value, $('ndEnd').value, $('ndOpen').value).then(function (res) {
       S.data.openDays.push(res.day); S.data.openDays.sort(function (a, c) { return a.key < c.key ? -1 : 1; });
       renderAdmin(); renderReserve(); confetti();
-      $('ndMsg').innerHTML = '<p>✅ <b>' + esc(res.tab) + '</b> 탭을 만들었어요. 바로 예약을 받을 수 있어요.</p>';
+      $('ndMsg').innerHTML = '<p>✅ <b>' + esc(res.tab) + '</b> 탭을 만들었어요. ' + (res.day.opensAt ? esc(openLabel(res.day.opensAt)) + '부터 예약을 받아요.' : '바로 예약을 받을 수 있어요.') + '</p>';
       say('새 오픈일 ' + res.day.label + '. …손님 맞을 준비, 해 둘게요.');
     }).catch(function (er) { $('ndMsg').innerHTML = '<p class="err">' + esc(er.message) + '</p>'; });
   };
@@ -1328,7 +1340,7 @@ function drawDoor(dt) {
     $('lock').className = 'lock ' + (L === LAYOUTS.tall ? 'tall' : 'wide') + ($('lock').classList.contains('ok') ? ' ok' : '');
   }
   if (D.phase === 'open') { D.open = Math.min(1, D.open + dt / 0.6); if (D.open >= 1) D.phase = 'walk'; }
-  else if (D.phase === 'walk') { D.walk = Math.min(1, D.walk + dt / 1.0); if (D.walk >= 1) { D.phase = 'fade'; $('door').classList.add('bye'); setTimeout(function () { D.on = false; $('door').hidden = true; }, 650); } }
+  else if (D.phase === 'walk') { D.walk = Math.min(1, D.walk + dt / 1.0); if (D.walk >= 1) { D.phase = 'fade'; $('door').classList.add('bye'); setTimeout(function () { D.on = false; $('door').hidden = true; document.body.classList.remove('atdoor'); }, 650); } }
   var old = useCtx(dg); g.imageSmoothingEnabled = false;
   var o = doorGeo(), W = L.W, H = L.H, G = o.G, i, x, y;
   var sky = skyColors(), night = sky[0] === '#2b2d5c', lit = night || sky[0] === '#f08a6f';
@@ -1659,7 +1671,7 @@ function tryCode(code, andEnter) {
   }).catch(function (e) { D.busy = false; D.code = ''; lockShow(); lockMsg('연결이 불안정해요. 다시 눌러 주세요', 'err'); });
 }
 function showDoor(msg) {
-  var d = $('door'); d.hidden = false; d.classList.remove('bye');
+  var d = $('door'); d.hidden = false; d.classList.remove('bye'); document.body.classList.add('atdoor');
   D.on = true; D.phase = 'idle'; D.open = 0; D.walk = 0; D.code = ''; D.busy = false; D.prefilled = false; D.unlocked = false; D.mx = null; D.keys = {}; lockShow(); lockMsg(msg || '암호 네 자리를 눌러요', msg ? 'err' : null);
   placeMe(); closePanel();
 }
