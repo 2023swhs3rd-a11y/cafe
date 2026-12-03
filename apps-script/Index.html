@@ -185,7 +185,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
 .dboard b { color: #c0392b; font-weight: 400; font-size: 1.3em; }
 .dvert { color: #c0392b; font-size: calc(var(--s) * 4.8px); text-align: center; line-height: 1.5 !important; }
 .lock { position: absolute; width: 176px; padding: 10px 12px 12px; background: #2a2734; color: #dfe7ff; border: 3px solid var(--ink); box-shadow: 0 0 0 3px #6b6f86, 6px 6px 0 3px #00000066; }
-.lock.wide { right: 3%; top: 50%; transform: translateY(-50%); }
+.lock.wide { right: 3%; top: 8%; } /* 실제 위치·크기는 fitLock()이 건물에 맞춰 정함 */
 .lock.tall { left: 50%; bottom: 3%; transform: translateX(-50%); width: 168px; padding: 6px 10px 8px; }
 .lock.tall .lk-top { display: none; }
 .lock.tall .lk-disp { margin: 2px 0; padding: 4px 0; }
@@ -1122,9 +1122,15 @@ function hmLabel(ms) { return openLabel(ms).split(' ')[1]; }
 function isRegular() { return !!(S.visits && S.visits.name === (S.lastName || '').replace(/\s+/g, '') && S.day && S.visits.n >= (S.day.regularMin || 99)); }
 function loadVisits() {
   var n = (S.lastName || '').replace(/\s+/g, '');
-  if (!n || (S.visits && S.visits.name === n) || !S.data.openDays.some(function (d) { return d.regularAt; })) return;
+  if (!n || (S.visits && S.visits.name === n) || !S.data.openDays.some(function (d) { return d.regularAt || d.opensAt; })) return;
   S.visits = { name: n, n: -1 };
-  api('myVisits', n).then(function (v) { if (S.visits.name !== n) return; S.visits.n = v; if ($('p-reserve').classList.contains('show') && regLater(S.day)) renderReserve(); }).catch(function () {});
+  api('myVisits', n).then(function (v) { if (S.visits.name !== n) return; S.visits.n = v; if ($('p-reserve').classList.contains('show') && (regLater(S.day) || notYet(S.day))) renderReserve(); }).catch(function () {});
+}
+// 이 손님이 이 날 예약할 수 있는 시각과 안내 한 줄 (방문 횟수를 알 때만)
+function myOpenAt(day) { return isRegular() && day.regularAt ? day.regularAt : day.opensAt; }
+function waitLine(day) {
+  if (!S.visits || S.visits.n < 0 || S.visits.name !== (S.lastName || '').replace(/\s+/g, '')) return '';
+  return maskN(S.lastName) + ' 선생님은 ' + S.visits.n + '회 오셨어요. ' + openLabel(myOpenAt(day)) + '부터 예약할 수 있어요. 조금만 기다려 주세요 🙏';
 }
 function freeSeats(day) { var n = 0; day.slots.forEach(function (s) { s.seats.forEach(function (x) { if (!x.taken) n++; }); }); return n; }
 function renderReserve() {
@@ -1135,7 +1141,7 @@ function renderReserve() {
   var h = '<p class="hint">① 성함 (본인만, 대리 입력 불가)</p><input class="in" id="rName" placeholder="성함" maxlength="10" value="' + esc(S.lastName) + '" autocomplete="name">';
   h += '<p class="hint">② 날짜</p><div class="row">';
   d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + (notYet(day) ? ' · 🔒 ' + openLabel(day.opensAt) + ' 오픈' : freeSeats(day) ? ' · ' + freeSeats(day) + '석' : ' · 마감') + '</button>'; });
-  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.' + (S.day.regularAt ? ' 단, ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터예요.' : '') + '</div>' : regLater(S.day) ? '<div class="soon">⏳ 지금은 <b>' + S.day.regularMin + '회 미만</b> 오신 분 먼저 예약 중이에요. ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터 예약할 수 있어요.' + (isRegular() ? '<br>' + esc(maskN(S.lastName)) + ' 선생님은 ' + S.visits.n + '회 오셨어요. 조금만 기다려 주세요 🙏' : '') + '</div>' : !freeSeats(S.day) ? '<div class="soon">🙏 <b>' + esc(S.day.label) + '</b>은 모두 마감됐어요. 다른 날짜를 골라 주세요. 취소가 생기면 빈자리가 다시 보여요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
+  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.' + (S.day.regularAt ? ' 단, ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터예요.' : '') + (waitLine(S.day) ? '<br><b>' + esc(waitLine(S.day)) + '</b>' : '') + '</div>' : regLater(S.day) ? '<div class="soon">⏳ 지금은 <b>' + S.day.regularMin + '회 미만</b> 오신 분 먼저 예약 중이에요. ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터 예약할 수 있어요.' + (isRegular() ? '<br>' + esc(maskN(S.lastName)) + ' 선생님은 ' + S.visits.n + '회 오셨어요. 조금만 기다려 주세요 🙏' : '') + '</div>' : !freeSeats(S.day) ? '<div class="soon">🙏 <b>' + esc(S.day.label) + '</b>은 모두 마감됐어요. 다른 날짜를 골라 주세요. 취소가 생기면 빈자리가 다시 보여요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
   var me = S.lastName ? maskN(S.lastName) : '';
   S.day.slots.forEach(function (s, i) {
     var free = s.seats.filter(function (x) { return !x.taken; }).length;
@@ -1177,7 +1183,7 @@ function doReserve() {
   if (!S.slot) return say('시간부터 골라요.');
   if (!name) return say('성함 알려 줘야 컵에 이름 쓰죠.');
   if (!S.menu) return say('메뉴는요? 오늘은 뭐가 당겨요?');
-  if (notYet(S.day)) return say('…이 날은 ' + openLabel(S.day.opensAt) + '부터 예약 받아요. 조금만 기다려요.');
+  if (notYet(S.day)) return say(waitLine(S.day) || '…이 날은 ' + openLabel(S.day.opensAt) + '부터 예약 받아요. 조금만 기다려요.');
   if (regLater(S.day) && isRegular()) return say('…단골 선생님은 ' + hmLabel(S.day.regularAt) + '부터예요. 새 얼굴들 먼저. …고마워요.');
   var btn = $('rGo'); btn.disabled = true; btn.textContent = '주문 넣는 중…'; say('주문 받았어요. 잠깐만요.');
   api('reserve', S.day.tab, S.slot, name, S.menu).then(function (res) {
@@ -1367,8 +1373,22 @@ function doorGeo() {
 }
 var STREET_CAT = { x: -20, dir: 1, wait: 0 };
 var WALKER = { on: false, x: 0, dir: 1, who: 2, wait: 3 }, CAR = { on: false, x: 0, dir: -1, col: '#3f7dd8', wait: 6 };
+// 도어락 번호판을 카페 건물 높이(지붕~바닥선)에 맞춰 건물 오른쪽에 세움. 길(바닥선 아래)로 내려오지 않게
+function fitLock() {
+  var lk = $('lock'), wide = L !== LAYOUTS.tall, key = (wide ? 'w' : 't') + scale;
+  if (D.lockKey === key) return;
+  if (!wide) { lk.style.left = lk.style.top = lk.style.right = lk.style.transform = lk.style.transformOrigin = ''; D.lockKey = key; return; }
+  lk.style.transform = 'none'; lk.style.right = 'auto';
+  var w = lk.offsetWidth, h = lk.offsetHeight; if (!w || !h) return;
+  var o = doorGeo(), x0 = (o.fx1 + 8) * scale, y0 = (o.fy + 3) * scale, bw = (L.W - o.fx1 - 14) * scale, bh = (o.G - o.fy - 6) * scale;
+  var k = Math.min(1.1, bw / w, bh / h);
+  lk.style.transformOrigin = '0 0'; lk.style.transform = 'scale(' + k.toFixed(3) + ')';
+  lk.style.left = Math.round(x0 + (bw - w * k) / 2) + 'px'; lk.style.top = Math.round(y0 + bh - h * k) + 'px';
+  D.lockKey = key;
+}
 function drawDoor(dt) {
   if (!dcv) return; // 첫 프레임은 입구 준비 전
+  fitLock();
   if (dcv.width !== L.W || dcv.height !== L.H) {
     dcv.width = L.W; dcv.height = L.H; dcv.style.width = cv.style.width; dcv.style.height = cv.style.height;
     $('door').style.width = cv.style.width; $('door').style.height = cv.style.height;
@@ -1674,14 +1694,14 @@ function press(k) {
   var btn = $('lkPad').querySelector('[data-k="' + k + '"]');
   if (btn) { btn.classList.add('hit'); setTimeout(function () { btn.classList.remove('hit'); }, 120); }
   if (k === 'del') { D.prefilled = false; D.unlocked = false; D.code = D.code.slice(0, -1); lockShow(); return; }
-  if (k === 'ok') { if (D.free || D.unlocked) unlockedMsg(); else if (D.code.length === 4) tryCode(D.code, false); else lockMsg('네 자리를 모두 눌러 주세요'); return; }
+  if (k === 'ok') { if (D.free) openDoor(''); else if (D.unlocked) openDoor(S.code); else if (D.code.length === 4) tryCode(D.code, true); else lockMsg('네 자리를 모두 눌러 주세요'); return; }
   if (D.prefilled || D.unlocked) { D.code = ''; D.prefilled = false; D.unlocked = false; }
   if (D.code.length >= 4) return;
   D.code += k; lockShow(); if ($('lock').classList.contains('err')) lockMsg('암호 네 자리를 눌러요');
-  if (D.code.length === 4) lockMsg('Enter로 확인하거나 문 앞으로 걸어가요');
+  if (D.code.length === 4) lockMsg('열기(Enter)를 누르거나 문을 클릭해요');
 }
 function openDoor(code, msg) {
-  S.code = code; D.code = '0000'; lockShow(); lockMsg(msg || '띠리링~ 문이 열려요', 'ok');
+  S.code = code; D.code = '0000'; lockShow(); lockMsg(msg || '띠리링~ 입장합니다', 'ok'); say('…입장합니다. 어서 와요.', '도어락');
   D.phase = 'open'; D.bell = 1.2; D.sx = D.mx; D.sy = D.my; D.keys = {}; D.target = null;
   ME = makeMe(S.lastName || '선생님');
   startCafe();
@@ -1737,18 +1757,25 @@ addEventListener('keyup', function (e) { if (D.on && KEYMAP[e.key]) D.keys[KEYMA
 dcv.addEventListener('click', function (e) {
   if (D.phase !== 'idle') return;
   var rc = dcv.getBoundingClientRect(), x = (e.clientX - rc.left) / rc.width * L.W, y = (e.clientY - rc.top) / rc.height * L.H, o = doorGeo();
-  if (Math.abs(x - o.dcx) < 20 && y > o.G - 62 && y < o.G + 4) D.target = { x: o.dcx, y: o.G + 1 };
+  if (Math.abs(x - o.dcx) < 20 && y > o.G - 62 && y < o.G + 4) {
+    // 문을 클릭: 암호가 맞으면 바로 입장, 아직이면 문 앞으로 걸어감
+    if (D.free) return openDoor('');
+    if (D.unlocked) return openDoor(S.code);
+    if (D.code.length === 4) return tryCode(D.code, true);
+    lockMsg('도어락에 암호 네 자리를 먼저 눌러요', 'err');
+    D.target = { x: o.dcx, y: o.G + 1 };
+  }
   else D.target = { x: clampN(x, 6, L.W - 6), y: clampN(y, o.G + 3, o.road - 3) };
 });
 // 기억한 암호는 미리 채워 두고, 들어가는 건 Enter나 문 앞으로 걸어가서
-say('…문 잠겨 있어요. 암호 네 자리를 누르고, 방향키로 문 앞까지 걸어와요.', '도어락');
+say('…문 잠겨 있어요. 암호 네 자리를 누르고 열기(Enter)를 누르거나 문을 클릭해요.', '도어락');
 (function prefill() {
   var c = savedCode();
   rawCall('enter', [c]).then(function (res) {
     if (!res || !res.ok) { if (c) forgetCode(); return; }
-    if (!res.locked) { D.free = true; lockMsg('문이 열려 있어요 · 문 앞으로 걸어가요'); return; }
+    if (!res.locked) { D.free = true; lockMsg('문이 열려 있어요 · 열기를 누르거나 문을 클릭해요'); return; }
     if (D.phase !== 'idle' || D.code) return;
-    D.code = c; D.prefilled = true; lockShow(); lockMsg('기억한 암호가 들어 있어요 · 문 앞으로 걸어가요');
+    D.code = c; D.prefilled = true; lockShow(); lockMsg('기억한 암호가 들어 있어요 · 열기(Enter)를 누르면 들어가요');
   }).catch(function () {});
 })();
 

@@ -163,7 +163,12 @@ function reserve_(tabName, time, name, menu) {
     checkCutoff_(day);
     if (!day.hasMenu) throw new Error('이 날짜는 메뉴 선택 양식이 아니라서 시트에서 직접 신청해 주세요.');
     var opens = bookingOpensAt_(tabName);
-    if (opens) throw new Error('아직 예약 전이에요. ' + Utilities.formatDate(new Date(opens), CONFIG.TIMEZONE, 'M/d HH:mm') + '부터 예약할 수 있어요.');
+    if (opens) {
+      var pv = pastVisits_(name), R = CONFIG.REGULAR_LATER;
+      var myOpen = (R && R.MINUTES && pv >= R.MIN_VISITS) ? opens + R.MINUTES * 60000 : opens;
+      throw new Error('아직 예약 전이에요. ' + maskName_(name) + ' 선생님은 ' + pv + '회 오셨어요. ' +
+        Utilities.formatDate(new Date(myOpen), CONFIG.TIMEZONE, 'M/d HH:mm') + '부터 예약할 수 있어요. 조금만 기다려 주세요 🙏');
+    }
     var later = regularOpensAt_(tabName), visits = later ? pastVisits_(name) : 0;
     if (later && visits >= CONFIG.REGULAR_LATER.MIN_VISITS) {
       throw new Error(visits + '회 오신 단골 선생님은 ' + Utilities.formatDate(new Date(later), CONFIG.TIMEZONE, 'HH:mm') +
