@@ -152,7 +152,7 @@ function reserve_(tabName, time, name, menu) {
   if (isBlocked_(name)) throw new Error('지금은 예약이 어려워요. 바리스타 선생님께 문의해 주세요.');
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(15000)) throw new Error('지금 주문이 몰려 있어요. 잠시 후 다시 눌러 주세요.');
   try {
     var sh = SpreadsheetApp.getActive().getSheetByName(tabName);
     if (!sh) throw new Error('해당 날짜 탭을 찾을 수 없어요.');
@@ -187,7 +187,7 @@ function reserve_(tabName, time, name, menu) {
 function cancel_(tabName, time, name) {
   name = cleanName_(name);
   var lock = LockService.getScriptLock();
-  lock.waitLock(15000);
+  if (!lock.tryLock(15000)) throw new Error('지금 주문이 몰려 있어요. 잠시 후 다시 눌러 주세요.');
   try {
     var sh = SpreadsheetApp.getActive().getSheetByName(tabName);
     if (!sh) throw new Error('해당 날짜 탭을 찾을 수 없어요.');
