@@ -1106,6 +1106,10 @@ function notYet(day) { return !!(day && day.opensAt && day.opensAt > Date.now())
 function openLabel(ms) { var t = new Date(ms + 9 * 3600000); return (t.getUTCMonth() + 1) + '/' + t.getUTCDate() + '(' + '일월화수목금토'[t.getUTCDay()] + ') ' + ('0' + t.getUTCHours()).slice(-2) + ':' + ('0' + t.getUTCMinutes()).slice(-2); }
 // 예약 시작 시각이 지나면 화면을 열어 둔 채로도 자동으로 풀어 줌
 setInterval(function () {
+  if (S.data && S.day && S.day.regularAt && S.day.regularAt <= Date.now() && !S.day.regularSeen) {
+    S.day.regularSeen = true; var tab = S.day.tab;
+    api('getDay', tab).then(function (day) { replaceDay(day); if ($('p-reserve').classList.contains('show') && S.day.tab === tab) { renderReserve(); if (isRegular()) say('…단골 선생님 차례예요. 이제 예약할 수 있어요.'); } }).catch(function () {});
+  }
   if (!S.data || !S.day || !S.day.opensAt || S.day.opensAt > Date.now() || S.day.openedSeen) return;
   S.day.openedSeen = true;
   api('getDay', S.day.tab).then(function (day) {
@@ -1113,15 +1117,26 @@ setInterval(function () {
     if ($('p-reserve').classList.contains('show')) { renderReserve(); if (!notYet(day)) say('…예약 시작했어요. 자리 금방 차요, 서둘러요.'); }
   }).catch(function () {});
 }, 5000);
+// 단골(방문 N회 이상)은 조금 늦게: 지금 단골 대기 시간인지, 이 손님이 단골인지
+function regLater(day) { return !!(day && day.regularAt && day.regularAt > Date.now()); }
+function hmLabel(ms) { return openLabel(ms).split(' ')[1]; }
+function isRegular() { return !!(S.visits && S.visits.name === (S.lastName || '').replace(/\s+/g, '') && S.day && S.visits.n >= (S.day.regularMin || 99)); }
+function loadVisits() {
+  var n = (S.lastName || '').replace(/\s+/g, '');
+  if (!n || (S.visits && S.visits.name === n) || !S.data.openDays.some(function (d) { return d.regularAt; })) return;
+  S.visits = { name: n, n: -1 };
+  api('myVisits', n).then(function (v) { if (S.visits.name !== n) return; S.visits.n = v; if ($('p-reserve').classList.contains('show') && regLater(S.day)) renderReserve(); }).catch(function () {});
+}
 function freeSeats(day) { var n = 0; day.slots.forEach(function (s) { s.seats.forEach(function (x) { if (!x.taken) n++; }); }); return n; }
 function renderReserve() {
   var d = S.data, body = $('reserveBody');
   if (!d.openDays.length) { body.innerHTML = '<p>아직 열린 날이 없어요. 원두 볶는 중…<br><span class="hint">오픈일이 정해지면 여기에 나타나요.</span></p>'; return; }
   if (!S.day) S.day = d.openDays.filter(function (x) { return !notYet(x); })[0] || d.openDays[0];
+  loadVisits();
   var h = '<p class="hint">① 성함 (본인만, 대리 입력 불가)</p><input class="in" id="rName" placeholder="성함" maxlength="10" value="' + esc(S.lastName) + '" autocomplete="name">';
   h += '<p class="hint">② 날짜</p><div class="row">';
   d.openDays.forEach(function (day, i) { h += '<button class="b ' + (S.day.tab === day.tab ? 'on' : '') + '" data-day="' + i + '">' + esc(day.label) + (notYet(day) ? ' · 🔒 ' + openLabel(day.opensAt) + ' 오픈' : freeSeats(day) ? ' · ' + freeSeats(day) + '석' : ' · 마감') + '</button>'; });
-  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.</div>' : !freeSeats(S.day) ? '<div class="soon">🙏 <b>' + esc(S.day.label) + '</b>은 모두 마감됐어요. 다른 날짜를 골라 주세요. 취소가 생기면 빈자리가 다시 보여요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
+  h += '</div>' + (notYet(S.day) ? '<div class="soon">🔒 <b>' + esc(S.day.label) + '</b> 예약은 <b>' + esc(openLabel(S.day.opensAt)) + '</b>부터 받아요. 시간표만 미리 보여 드려요.' + (S.day.regularAt ? ' 단, ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터예요.' : '') + '</div>' : regLater(S.day) ? '<div class="soon">⏳ 지금은 <b>' + S.day.regularMin + '회 미만</b> 오신 분 먼저 예약 중이에요. ' + S.day.regularMin + '회 이상 오신 분은 <b>' + esc(hmLabel(S.day.regularAt)) + '</b>부터 예약할 수 있어요.' + (isRegular() ? '<br>' + esc(maskN(S.lastName)) + ' 선생님은 ' + S.visits.n + '회 오셨어요. 조금만 기다려 주세요 🙏' : '') + '</div>' : !freeSeats(S.day) ? '<div class="soon">🙏 <b>' + esc(S.day.label) + '</b>은 모두 마감됐어요. 다른 날짜를 골라 주세요. 취소가 생기면 빈자리가 다시 보여요.</div>' : '') + '<p class="hint">③ 시간 · 지금까지 예약하신 분 (빈자리가 있는 줄을 누르면 그 시간으로)</p><div class="slots2">';
   var me = S.lastName ? maskN(S.lastName) : '';
   S.day.slots.forEach(function (s, i) {
     var free = s.seats.filter(function (x) { return !x.taken; }).length;
@@ -1164,6 +1179,7 @@ function doReserve() {
   if (!name) return say('성함 알려 줘야 컵에 이름 쓰죠.');
   if (!S.menu) return say('메뉴는요? 오늘은 뭐가 당겨요?');
   if (notYet(S.day)) return say('…이 날은 ' + openLabel(S.day.opensAt) + '부터 예약 받아요. 조금만 기다려요.');
+  if (regLater(S.day) && isRegular()) return say('…단골 선생님은 ' + hmLabel(S.day.regularAt) + '부터예요. 새 얼굴들 먼저. …고마워요.');
   var btn = $('rGo'); btn.disabled = true; btn.textContent = '주문 넣는 중…'; say('주문 받았어요. 잠깐만요.');
   api('reserve', S.day.tab, S.slot, name, S.menu).then(function (res) {
     try { localStorage.setItem('jinro.name', name); } catch (e) {}
