@@ -503,8 +503,8 @@ function createCafeDay_(yymmdd, start, end) {
   var ss = SpreadsheetApp.getActive();
   var date = new Date(2000 + Number(yymmdd.slice(0, 2)), Number(yymmdd.slice(2, 4)) - 1, Number(yymmdd.slice(4, 6)));
   if (isNaN(date.getTime()) || date.getMonth() !== Number(yymmdd.slice(2, 4)) - 1) throw new Error('존재하지 않는 날짜예요.');
-  var dow = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][date.getDay_()];
-  var kdow = ['일', '월', '화', '수', '목', '금', '토'][date.getDay_()];
+  var dow = ['SUN', 'MON', 'TUE', 'WED', 'THU', 'FRI', 'SAT'][date.getDay()];
+  var kdow = ['일', '월', '화', '수', '목', '금', '토'][date.getDay()];
   var tabName = yymmdd + '(' + dow + ')';
   if (ss.getSheetByName(tabName)) throw new Error('이미 같은 날짜 탭이 있어요: ' + tabName);
 
@@ -580,8 +580,8 @@ function maskName_(n, full) {
   n = normName_(n);
   if (full) return n;
   if (n.length <= 1) return n;
-  if (n.length === 2) return n[0] + '*';
-  return n[0] + new Array(n.length - 1).join('*') + n[n.length - 1];
+  if (n.length === 2) return n[0] + 'ㅇ';
+  return n[0] + new Array(n.length - 1).join('ㅇ') + n[n.length - 1]; // 예) 이ㅇ연
 }
 
 function timeMinutes_(t) { var m = String(t).match(TIME_RE); return m ? Number(m[1]) * 60 + Number(m[2]) : 9999; }
