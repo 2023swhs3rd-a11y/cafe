@@ -14,6 +14,8 @@ var CONFIG = {
   SAME_DAY_CUTOFF: '08:00',
   // 오픈일별 예약 시작 시각(한국 시간). 이 시각 전에는 날짜만 보이고 예약은 안 돼요.
   // 관리자 화면에서 새 오픈일을 만들 때 정할 수도 있어요(그 값이 우선).
+  // 단골(지난 방문 MIN_VISITS회 이상)은 예약 시작 시각보다 MINUTES분 늦게 예약할 수 있어요. 끄려면 MINUTES: 0
+  REGULAR_LATER: { MIN_VISITS: 5, MINUTES: 25 },
   BOOKING_OPENS: {
     '261207(MON)': '2026-12-04 13:30'
   },
@@ -97,6 +99,7 @@ var PUBLIC_ = {
   cancel: function (a, b, c) { return cancel_(a, b, c); },
   getMyHistory: function (a) { return getMyHistory_(a); },
   getMyCard: function (a) { return getMyCard_(a); },
+  myVisits: function (a) { return pastVisits_(a); },
   adminLogin: function (a) { return adminLogin_(a); },
   adminCreateDay: function (a, b, c, d, e) { return adminCreateDay_(a, b, c, d, e); },
   adminGetDay: function (a, b) { return adminGetDay_(a, b); }
@@ -161,6 +164,12 @@ function reserve_(tabName, time, name, menu) {
     if (!day.hasMenu) throw new Error('이 날짜는 메뉴 선택 양식이 아니라서 시트에서 직접 신청해 주세요.');
     var opens = bookingOpensAt_(tabName);
     if (opens) throw new Error('아직 예약 전이에요. ' + Utilities.formatDate(new Date(opens), CONFIG.TIMEZONE, 'M/d HH:mm') + '부터 예약할 수 있어요.');
+    var later = regularOpensAt_(tabName), visits = later ? pastVisits_(name) : 0;
+    if (later && visits >= CONFIG.REGULAR_LATER.MIN_VISITS) {
+      throw new Error(visits + '회 오신 단골 선생님은 ' + Utilities.formatDate(new Date(later), CONFIG.TIMEZONE, 'HH:mm') +
+        '부터 예약할 수 있어요. 지금은 ' + CONFIG.REGULAR_LATER.MIN_VISITS + '회 미만 오신 분들 먼저 받는 중이에요. 조금만 기다려 주세요 🙏 (지금 ' +
+        Utilities.formatDate(new Date(), CONFIG.TIMEZONE, 'HH:mm') + ')');
+    }
 
     var mine = 0;
     day.slots.forEach(function (s) {
@@ -312,7 +321,7 @@ function parseSheet_(sh) {
 /** 클라이언트로 보낼 때: 예약자 이름은 가운데를 가려서(이ㅇ연) 보여 줌. 실명은 관리자 화면에서만 */
 function publicDay_(d) {
   return {
-    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu, opensAt: bookingOpensAt_(d.tab),
+    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu, opensAt: bookingOpensAt_(d.tab), regularAt: regularOpensAt_(d.tab), regularMin: CONFIG.REGULAR_LATER ? CONFIG.REGULAR_LATER.MIN_VISITS : 0,
     slots: d.slots.map(function (s) {
       return {
         time: s.time,
@@ -593,6 +602,23 @@ function bookingRaw_(tab) {
   var s = CONFIG.BOOKING_OPENS && CONFIG.BOOKING_OPENS[tab];
   var m = s && String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/);
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]) : 0; // 한국 시간 → UTC
+}
+/** 단골 예약 시작 시각(ms). 지났거나 정해지지 않았으면 0 */
+function regularOpensAt_(tab) {
+  var R = CONFIG.REGULAR_LATER, raw = bookingRaw_(tab);
+  if (!R || !R.MINUTES || !raw) return 0;
+  var t = raw + R.MINUTES * 60000;
+  return t > Date.now() ? t : 0;
+}
+/** 오늘 전까지 실제로 다녀간 횟수 */
+function pastVisits_(name) {
+  var n = normName_(name), today = todayKey_(), c = 0;
+  if (!n) return 0;
+  readAllDays_().forEach(function (d) {
+    if (d.key >= today) return;
+    d.slots.forEach(function (s) { s.seats.forEach(function (x) { if (normName_(x.name) === n) c++; }); });
+  });
+  return c;
 }
 function bookingOpensAt_(tab) { var t = bookingRaw_(tab); return t > Date.now() ? t : 0; }
 
