@@ -109,6 +109,15 @@ body.atdoor .menu-bar { display: none; } /* 카페에 들어오기 전에는 1~4
 .acts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .acts .b { font-size: 12px; padding: 2px 10px; }
 [hidden] { display: none !important; }
+.chat { flex: 1 1 100%; display: flex; gap: 8px; align-items: center; }
+.chat .in { flex: 1 1 0; width: 0; font-size: 13px; padding: 4px 8px; }
+.menu-bar .chat .b { flex: 0 0 auto; min-width: 0; padding-left: 10px; padding-right: 10px; }
+@media (max-width: 520px) { .chat .left { display: none; } .chat .online { font-size: 11px; } .chat { gap: 6px; } }
+.chat .left { color: var(--muted); font-size: 11px; min-width: 18px; text-align: right; }
+.chat .online { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.nametag.other { background: var(--paper); }
+.bub.head { white-space: normal; width: max-content; max-width: 150px; word-break: keep-all; text-align: center; font-size: 11px; line-height: 1.3; }
+.bub.head.mine { background: #e6f4fb; }
 .nametag { position: absolute; transform: translate(-50%, -100%); background: var(--gold); color: var(--ink); border: 2px solid var(--ink); font-size: 10px; line-height: 1.2; padding: 0 4px; white-space: nowrap; }
 .hintb { position: absolute; transform: translate(-50%, 0); background: var(--ink); color: var(--gold); font-size: 11px; line-height: 1.4; padding: 1px 6px; white-space: nowrap; }
 .panel h3 { font-size: 14px; margin: 18px 0 8px; padding-left: 8px; border-left: 4px solid var(--red); }
@@ -263,6 +272,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
       <span class="nx">▼</span>
     </div>
     <nav class="menu-bar">
+      <form class="chat" id="chatForm" autocomplete="off"><input class="in" id="chatIn" maxlength="50" placeholder="💬 머리 위 말풍선 (50자 이내, Enter)" aria-label="말풍선 문구"><span class="left" id="chatLeft">50</span><button class="b" type="submit">말하기</button><span class="online" id="online">☕ 지금 1명</span></form>
       <button class="b go" data-panel="reserve"><kbd>1</kbd> 예약하기</button>
       <button class="b" data-panel="mine"><kbd>2</kbd> 예약확인</button>
       <button class="b" data-panel="fame"><kbd>3</kbd> 명예의 전당</button>
@@ -464,7 +474,7 @@ function pickLayout() {
     // 노트북처럼 세로가 짧은 화면: 그림 + 대화창 + 메뉴 버튼이 스크롤 없이 한 화면에 들어오도록 높이에 맞춰 줄임
     var top = $('stage').getBoundingClientRect().top + (window.scrollY || 0);
     var mb = document.querySelector('.menu-bar');
-    var below = 14 + Math.max(84, $('talk').offsetHeight) + 12 + Math.max(40, mb ? mb.offsetHeight : 40) + 14;
+    var below = 14 + Math.max(84, $('talk').offsetHeight) + 12 + Math.max(84, mb ? mb.offsetHeight : 84) + 14; // 메뉴 버튼 + 말풍선 입력 줄
     s = Math.max(1.5, Math.min(s, (window.innerHeight - top - below - 8) / nl.H));
   }
   scale = s >= 2 ? Math.floor(s * 4) / 4 : s;
@@ -750,6 +760,7 @@ function frame() {
     R(WK.x - 5, WK.y - 1, 10, 2, C.shadow);
     g.drawImage(sp, Math.round(WK.x - SPR_W / 2), Math.round(WK.y - sp.foot + 1));
   } });
+  ppDraw(things); // 지금 접속한 다른 선생님들
   // 나
   things.push({ y: P.y, fn: function () {
     var fr = P.moving && !reduceMotion ? (P.step % 2 ? 'a' : 'b') : 'idle';
@@ -758,7 +769,7 @@ function frame() {
     g.drawImage(sp, Math.round(P.x - SPR_W / 2), Math.round(P.y - sp.foot + 1));
   } });
   things.sort(function (a, b) { return a.y - b.y; }).forEach(function (t) { t.fn(); });
-  moveBubbles(); moveTags();
+  moveBubbles(); moveTags(); ppTags();
 }
 var MIN_GUESTS = 4; // 예약이 적어도 카페가 비어 보이지 않게
 // 손님은 탁자마다 한 명씩 먼저 앉고, 그다음 맞은편 자리를 채운다
@@ -904,7 +915,7 @@ function step(dt) {
     P.moving = moved; if (moved) P.dist += Math.hypot(dx, dy);
   } else if (!(P.path && P.path.length)) P.moving = false;
   P.step = Math.floor(P.dist / 5);
-  walker(dt);
+  walker(dt); ppMove(dt);
   checkNear();
 }
 function faceTo(dx, dy) { P.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'); }
@@ -1092,7 +1103,7 @@ function showPanel(name) {
   $('stage').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
   var f = $('p-' + name).querySelector('.x'); if (f) f.focus({ preventScroll: true });
 }
-document.querySelectorAll('.menu-bar .b').forEach(function (b) { b.addEventListener('click', function () { showPanel(b.dataset.panel); }); });
+document.querySelectorAll('.menu-bar [data-panel]').forEach(function (b) { b.addEventListener('click', function () { showPanel(b.dataset.panel); }); });
 $('adminLink').addEventListener('click', function () { showPanel('admin'); });
 
 /* 메뉴 컵 아이콘 */
@@ -1378,6 +1389,107 @@ pickLayout();
 var rT; addEventListener('resize', function () { clearTimeout(rT); rT = setTimeout(pickLayout, 120); });
 placeMe();
 var lastT = performance.now(), acc = 0;
+/* ═════════ 함께 있는 사람들: 지금 접속한 선생님 캐릭터 + 머리 위 말풍선 ═════════ */
+// Apps Script에는 실시간 연결이 없어서 4초마다 내 위치·말풍선을 보내고 다른 사람 목록을 받아요. 시트에는 기록하지 않아요.
+var PP = { id: '', others: {}, sending: false, mine: null, opens: [], paused: false, myBub: null };
+try { PP.id = sessionStorage.getItem('jinro.pid') || ''; } catch (e) {}
+if (!PP.id) { PP.id = Math.random().toString(36).slice(2, 12); try { sessionStorage.setItem('jinro.pid', PP.id); } catch (e) {} }
+function nameSeed(name) { var h = 7; for (var i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) >>> 0; return h; }
+var LOOK_CACHE = {};
+function lookOf(h) { // makeMe와 같은 규칙: 이름이 같으면 내 화면과 남의 화면에서 같은 모습
+  h = h >>> 0; if (LOOK_CACHE[h]) return LOOK_CACHE[h];
+  var lk = [['bob'], ['long'], ['spiky'], ['pony'], ['ahoge', 'glasses'], ['bun']][h % 6];
+  return (LOOK_CACHE[h] = finishPal({ id: 'me' + (h % 997), look: lk, skirt: lk[0] === 'long',
+    pal: { h: HAIRS[h % HAIRS.length], s: SKINS[(h >>> 3) % SKINS.length], c: ['#5b8c5a', '#3f7dd8', '#c2410c', '#8a6ad8', '#d86a9a'][(h >>> 5) % 5], w: '#ffffff', t: '#ffd36b', p: '#3b4252' } }));
+}
+// 예약이 열리는 순간(시작 20초 전 ~ 5분 뒤)에는 서버가 예약 처리에 집중하도록 잠깐 쉬어요
+function rushHour() {
+  var now = Date.now();
+  if (S.data) S.data.openDays.forEach(function (d) { [d.opensAt, d.regularAt].forEach(function (t) { if (t && PP.opens.indexOf(t) < 0) PP.opens.push(t); }); });
+  return PP.opens.some(function (t) { return now > t - 20000 && now < t + 5 * 60000; });
+}
+function ppTick() {
+  if (PP.sending || D.on || document.hidden || !S.data || !L) return;
+  if (rushHour()) { if (!PP.paused) { PP.paused = true; Object.keys(PP.others).forEach(dropOther); showOnline(); } return; }
+  PP.paused = false;
+  var m = PP.mine && Date.now() < PP.mine.until ? PP.mine : null;
+  PP.sending = true;
+  api('presence', { id: PP.id, name: S.lastName || '', seed: nameSeed(S.lastName || '선생님'), x: P.x / L.W, y: P.y / L.H, dir: P.dir, say: m ? m.text : '', sayId: m ? m.sid : 0 })
+    .then(applyPeople).catch(function () {}).then(function () { PP.sending = false; });
+}
+setInterval(ppTick, 4000);
+document.addEventListener('visibilitychange', function () { if (!document.hidden) ppTick(); });
+function applyPeople(r) {
+  if (!L || D.on) return;
+  var seen = {};
+  (r && r.people || []).forEach(function (p) {
+    if (p.id === PP.id) return; seen[p.id] = 1;
+    var o = PP.others[p.id], tx = p.x * L.W, ty = p.y * L.H;
+    if (!o) { var m = L.mat; o = PP.others[p.id] = { id: p.id, x: m.x + m.w / 2, y: m.y - 4, dir: 'up', dir0: p.d, path: [], dist: 0, moving: false, blink: Math.floor(Math.random() * 80) }; }
+    o.n = p.n; o.look = lookOf(p.seed); o.dir0 = p.d;
+    if (o.tx == null || Math.hypot(tx - o.tx, ty - o.ty) > 1) { o.tx = tx; o.ty = ty; o.path = findPath(tx, ty, o.x, o.y) || [{ x: tx, y: ty }]; }
+    if (p.s && p.sid !== o.sid && p.age < 8000) { o.sid = p.sid; o.say = p.s; o.sayUntil = Date.now() + 8000 - p.age; }
+  });
+  Object.keys(PP.others).forEach(function (id) { if (!seen[id]) dropOther(id); });
+  showOnline();
+}
+function dropOther(id) { var o = PP.others[id]; if (!o) return; if (o.tagEl) o.tagEl.remove(); if (o.bubEl) o.bubEl.remove(); delete PP.others[id]; }
+function showOnline() {
+  var el = $('online'); if (!el) return;
+  el.textContent = PP.paused ? '⏸ 예약 오픈 중엔 잠깐 나만 보여요' : '☕ 지금 ' + (Object.keys(PP.others).length + 1) + '명';
+}
+function ppMove(dt) {
+  var sp = 45 * dt;
+  Object.keys(PP.others).forEach(function (id) {
+    var o = PP.others[id];
+    if (o.path && o.path.length) {
+      var t = o.path[0], dx = t.x - o.x, dy = t.y - o.y, d = Math.hypot(dx, dy);
+      if (d <= sp) { o.x = t.x; o.y = t.y; o.path.shift(); } else { o.x += dx / d * sp; o.y += dy / d * sp; }
+      if (d > 0.01) o.dir = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up');
+      o.moving = true; o.dist += Math.min(d, sp);
+    } else { o.moving = false; o.dir = o.dir0 || o.dir; }
+  });
+}
+function ppDraw(things) {
+  Object.keys(PP.others).forEach(function (id) {
+    var o = PP.others[id];
+    things.push({ y: o.y, fn: function () {
+      var sp = personSprite(o.look, o.dir, ((T + o.blink) % 80) < 3, o.moving && !reduceMotion ? (Math.floor(o.dist / 5) % 2 ? 'a' : 'b') : 'idle');
+      R(o.x - 5, o.y - 1, 10, 2, C.shadow);
+      g.drawImage(sp, Math.round(o.x - SPR_W / 2), Math.round(o.y - sp.foot + 1));
+    } });
+  });
+}
+function headBubble(el, x, y, text, cls) { // 이름표 바로 위에 말풍선
+  var host = $('bubbles'); if (!host) return null;
+  if (!el || !el.isConnected) { el = document.createElement('div'); el.className = 'bub head ' + (cls || ''); host.appendChild(el); }
+  if (el.textContent !== text) el.textContent = text;
+  el.style.left = Math.max(60, Math.min(L.W * scale - 60, x * scale)) + 'px'; el.style.top = ((y - 26) * scale - 17) + 'px';
+  return el;
+}
+function ppTags() {
+  var host = $('bubbles'); if (!host) return;
+  var now = Date.now();
+  Object.keys(PP.others).forEach(function (id) {
+    var o = PP.others[id];
+    if (!o.tagEl || !o.tagEl.isConnected) { o.tagEl = document.createElement('div'); o.tagEl.className = 'nametag other'; host.appendChild(o.tagEl); }
+    if (o.tagEl.textContent !== o.n) o.tagEl.textContent = o.n;
+    o.tagEl.style.left = (o.x * scale) + 'px'; o.tagEl.style.top = ((o.y - 26) * scale) + 'px';
+    if (o.say && now < o.sayUntil) o.bubEl = headBubble(o.bubEl, o.x, o.y, o.say);
+    else if (o.bubEl) { o.bubEl.remove(); o.bubEl = null; o.say = ''; }
+  });
+  if (PP.mine && now < PP.mine.until) PP.myBub = headBubble(PP.myBub, P.x, P.y, PP.mine.text, 'mine');
+  else if (PP.myBub) { PP.myBub.remove(); PP.myBub = null; }
+}
+$('chatForm').addEventListener('submit', function (e) {
+  e.preventDefault();
+  var t = $('chatIn').value.replace(/\s+/g, ' ').trim().slice(0, 50); if (!t) return;
+  PP.mine = { text: t, sid: Date.now(), until: Date.now() + 8000 };
+  $('chatIn').value = ''; $('chatIn').blur(); $('chatLeft').textContent = '50';
+  if (!PP.sending) ppTick();
+});
+$('chatIn').addEventListener('input', function () { $('chatLeft').textContent = String(50 - this.value.length); });
+$('chatIn').addEventListener('keydown', function (e) { if (e.key === 'Escape') this.blur(); });
 (function loop(now) {
   var dt = Math.min(0.1, (now - lastT) / 1000); lastT = now; acc += dt;
   while (acc >= 0.1) { T++; acc -= 0.1; }
