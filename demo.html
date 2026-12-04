@@ -2265,6 +2265,7 @@ function lookOf(h) { // makeMe와 같은 규칙: 이름이 같으면 내 화면�
 }
 // 예약이 열리는 순간(시작 20초 전 ~ 5분 뒤)에는 서버가 예약 처리에 집중하도록 잠깐 쉬어요
 function rushHour() {
+  if (DEMO) return false; // 미리보기에서는 쉬지 않음
   var now = Date.now();
   if (S.data) S.data.openDays.forEach(function (d) { [d.opensAt, d.regularAt].forEach(function (t) { if (t && PP.opens.indexOf(t) < 0) PP.opens.push(t); }); });
   return PP.opens.some(function (t) { return now > t - 20000 && now < t + 5 * 60000; });
