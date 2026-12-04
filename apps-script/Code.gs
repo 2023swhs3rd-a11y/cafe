@@ -19,6 +19,10 @@ var CONFIG = {
   BOOKING_OPENS: {
     '261207(MON)': '2026-12-04 13:30'
   },
+  // 오픈일별 예약 마감 시각(한국 시간). 이 시각부터는 새 예약을 받지 않아요(취소와 현황 보기는 그대로).
+  BOOKING_CLOSES: {
+    '261207(MON)': '2026-12-04 16:50'
+  },
   // 한 사람이 하루에 예약할 수 있는 잔 수
   MAX_PER_PERSON_PER_DAY: 1,
   // 예약 불가 명단(노쇼 3회 등)을 적는 탭 이름. A열에 이름을 적으면 예약이 막힙니다. 탭이 없으면 무시.
@@ -163,6 +167,8 @@ function reserve_(tabName, time, name, menu) {
     var day = parseSheet_(sh);
     checkCutoff_(day);
     if (!day.hasMenu) throw new Error('이 날짜는 메뉴 선택 양식이 아니라서 시트에서 직접 신청해 주세요.');
+    var closes = bookingClosesAt_(tabName);
+    if (closes && Date.now() >= closes) throw new Error('이 날 예약은 ' + Utilities.formatDate(new Date(closes), CONFIG.TIMEZONE, 'M/d HH:mm') + '에 마감됐어요. 예약확인에서 현황을 볼 수 있어요.');
     var opens = bookingOpensAt_(tabName);
     if (opens) {
       var pv = pastVisits_(name), R = CONFIG.REGULAR_LATER;
@@ -327,7 +333,7 @@ function parseSheet_(sh) {
 /** 클라이언트로 보낼 때: 예약자 이름은 가운데를 가려서(이ㅇ연) 보여 줌. 실명은 관리자 화면에서만 */
 function publicDay_(d) {
   return {
-    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu, opensAt: bookingOpensAt_(d.tab), regularAt: regularOpensAt_(d.tab), regularMin: CONFIG.REGULAR_LATER ? CONFIG.REGULAR_LATER.MIN_VISITS : 0,
+    tab: d.tab, key: d.key, label: d.label, hasMenu: d.hasMenu, opensAt: bookingOpensAt_(d.tab), closesAt: bookingClosesAt_(d.tab), regularAt: regularOpensAt_(d.tab), regularMin: CONFIG.REGULAR_LATER ? CONFIG.REGULAR_LATER.MIN_VISITS : 0,
     slots: d.slots.map(function (s) {
       return {
         time: s.time,
@@ -625,6 +631,14 @@ function pastVisits_(name) {
     d.slots.forEach(function (s) { s.seats.forEach(function (x) { if (normName_(x.name) === n) c++; }); });
   });
   return c;
+}
+/** 예약 마감 시각(ms). 스크립트 속성 CLOSE_AT_<탭>이 있으면 그 값, 없으면 CONFIG.BOOKING_CLOSES. 없으면 0 */
+function bookingClosesAt_(tab) {
+  var p = PropertiesService.getScriptProperties().getProperty('CLOSE_AT_' + tab);
+  if (p) return Number(p) || 0;
+  var s = CONFIG.BOOKING_CLOSES && CONFIG.BOOKING_CLOSES[tab];
+  var m = s && String(s).match(/^(\d{4})-(\d{1,2})-(\d{1,2})\s+(\d{1,2}):(\d{2})$/);
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4] - 9, +m[5]) : 0; // 한국 시간 → UTC
 }
 function bookingOpensAt_(tab) { var t = bookingRaw_(tab); return t > Date.now() ? t : 0; }
 
