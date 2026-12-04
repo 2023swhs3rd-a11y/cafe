@@ -100,6 +100,7 @@ var PUBLIC_ = {
   getMyHistory: function (a) { return getMyHistory_(a); },
   getMyCard: function (a) { return getMyCard_(a); },
   myVisits: function (a) { return pastVisits_(a); },
+  presence: function (a) { return presence_(a); },
   adminLogin: function (a) { return adminLogin_(a); },
   adminCreateDay: function (a, b, c, d, e) { return adminCreateDay_(a, b, c, d, e); },
   adminGetDay: function (a, b) { return adminGetDay_(a, b); }
@@ -632,6 +633,40 @@ function cleanName_(n) { return String(n || '').replace(/[\r\n\t]/g, '').trim();
 function normName_(n) { return String(n || '').replace(/\(.*?\)/g, '').replace(/\s+/g, '').trim(); }
 
 /** 개인정보 보호용 이름 가림: 김대현 → 김*현. full=true 이면 그대로(순위 상위권 표시용) */
+/* ---------------- 지금 카페에 있는 사람들 ----------------
+ * 화면마다 4초쯤마다 위치·말풍선을 보내고 다른 사람 목록을 받아 가요.
+ * 시트에는 아무것도 쓰지 않고 Apps Script 임시 저장소(CacheService)에만 25초 동안 둡니다.
+ * 이름은 가린 이름만 돌려주고, 말풍선은 50자까지만 받아요. */
+var PRESENCE_TTL = 25;
+function presence_(me) {
+  me = me || {};
+  var id = String(me.id || '').replace(/[^a-z0-9]/gi, '').slice(0, 16);
+  if (!id) throw new Error('잘못된 요청이에요.');
+  var cache = CacheService.getScriptCache(), now = Date.now(), idx = {}, prev = {};
+  try { idx = JSON.parse(cache.get('pidx') || '{}') || {}; } catch (e) { idx = {}; }
+  try { prev = JSON.parse(cache.get('p_' + id) || '{}') || {}; } catch (e) { prev = {}; }
+  var num = function (v) { v = Number(v); return isFinite(v) ? Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000 : 0.5; };
+  var text = String(me.say || '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 50);
+  var sid = Number(me.sayId) || 0, fresh = text && sid !== prev.sid;
+  var rec = {
+    id: id, n: normName_(me.name) ? maskName_(String(me.name).slice(0, 10)) : '손님', seed: (Number(me.seed) >>> 0) % 1000000007,
+    x: num(me.x), y: num(me.y), d: ['up', 'down', 'left', 'right'].indexOf(me.dir) >= 0 ? me.dir : 'down',
+    s: text ? text : '', sid: text ? sid : 0, st: fresh ? now : (text ? (prev.st || now) : 0), t: now
+  };
+  cache.put('p_' + id, JSON.stringify(rec), PRESENCE_TTL + 5);
+  idx[id] = now;
+  Object.keys(idx).forEach(function (k) { if (now - idx[k] > PRESENCE_TTL * 1000) delete idx[k]; });
+  var ids = Object.keys(idx).slice(0, 60);
+  cache.put('pidx', JSON.stringify(idx), 120);
+  var got = cache.getAll(ids.filter(function (k) { return k !== id; }).map(function (k) { return 'p_' + k; })), people = [];
+  Object.keys(got).forEach(function (k) {
+    try { var p = JSON.parse(got[k]); } catch (e) { return; }
+    if (now - p.t > 15000) return;
+    people.push({ id: p.id, n: p.n, seed: p.seed, x: p.x, y: p.y, d: p.d, s: p.s, sid: p.sid, age: p.st ? now - p.st : 99999 });
+  });
+  return { people: people };
+}
+
 function maskName_(n) {
   n = normName_(n);
   if (n.length <= 1) return n;
