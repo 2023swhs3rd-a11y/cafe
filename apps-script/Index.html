@@ -1234,6 +1234,7 @@ function doReserve() {
       '<div style="text-align:center;margin-top:6px">*깨끗한* 텀블러 지참!</div></div>';
     var c = L.counter; bubbleAt(c.x + c.w / 2 - 2, c.y - 24, pick(['주문 들어왔어요!', '…예약 완료.', maskN(name) + ' 선생님, 기억했어요.']), true);
     S.slot = null; S.menu = null; renderReserve(); $('rResult').innerHTML = rc; confetti();
+    $('rResult').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' }); // 영수증이 화면 아래에 숨지 않게
     say('예약 완료. ' + visitLine(res.visits) + '\n' + res.day.label + ', 그 시간에 꼭 와요.');
   }).catch(function (e) {
     btn.disabled = false; btn.textContent = '주문 넣기'; say('…앗. ' + e.message);
