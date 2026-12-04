@@ -128,6 +128,8 @@ body.atdoor .menu-bar { display: none; } /* 카페에 들어오기 전에는 1~4
 .receipt { background: #fff; padding: 12px 14px; margin: 14px auto 6px; max-width: 290px; border: 3px solid var(--ink); position: relative; font-size: 12px; }
 .receipt .ln { border-top: 2px dashed var(--ink); margin: 6px 0; }
 .receipt .r { display: flex; justify-content: space-between; gap: 8px; }
+.st-tb td { white-space: nowrap; } .st-tb td.free { color: var(--soft); } .st-tb tr.full td:first-child::after { content: ' 마감'; color: var(--red); font-size: 11px; }
+.st-jump { font-size: 12px; padding: 2px 10px; }
 .item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 10px; margin: 8px 0; border: 3px solid var(--ink); background: #fff; }
 .sum { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; text-align: center; }
 .sum div { border: 3px solid var(--ink); background: #fff; padding: 4px; }
@@ -246,7 +248,9 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
         </div>
       </div>
     <section class="panel" id="p-reserve"><h2><kbd>1</kbd>예약하기<button class="x" data-close>닫기 ✕</button></h2><div id="reserveBody"><div class="loading">원두 가는 중…</div></div></section>
-    <section class="panel" id="p-mine"><h2><kbd>2</kbd>내 예약 확인 · 취소<button class="x" data-close>닫기 ✕</button></h2>
+    <section class="panel" id="p-mine"><h2><kbd>2</kbd>예약확인<button class="x" data-close>닫기 ✕</button></h2>
+      <div id="statusBody"></div>
+      <h3 id="mineTitle">🔎 내 예약확인</h3><p class="hint">성함을 넣으면 내 예약(취소 가능)과 지난 이용 기록을 보여 드려요.</p>
       <form class="row" id="mineForm"><input class="in" id="mineName" placeholder="성함" maxlength="10" autocomplete="name"><button class="b" type="submit">찾기</button></form>
       <div id="mineList"></div></section>
     <section class="panel" id="p-fame"><h2><kbd>3</kbd>명예의 전당<button class="x" data-close>닫기 ✕</button></h2><div id="fameBody"></div></section>
@@ -260,7 +264,7 @@ footer button { font: inherit; background: none; border: 0; color: var(--muted);
     </div>
     <nav class="menu-bar">
       <button class="b go" data-panel="reserve"><kbd>1</kbd> 예약하기</button>
-      <button class="b" data-panel="mine"><kbd>2</kbd> 내 예약</button>
+      <button class="b" data-panel="mine"><kbd>2</kbd> 예약확인</button>
       <button class="b" data-panel="fame"><kbd>3</kbd> 명예의 전당</button>
       <button class="b" data-panel="rules"><kbd>4</kbd> 카페 규칙</button>
     </nav>
@@ -1882,9 +1886,10 @@ function showPanel(name) {
   $('stage').classList.add('pop');
   document.querySelectorAll('.panel').forEach(function (p) { p.classList.toggle('show', p.id === 'p-' + name); p.scrollTop = 0; });
   document.querySelectorAll('.menu-bar .b').forEach(function (b) { b.classList.toggle('on', b.dataset.panel === name); });
-  var talk = { reserve: '성함, 날짜, 시간, 메뉴 순서예요. 10분에 두 분씩만 받아요.', mine: '성함 알려 주면 예약이랑 지난 기록, 전부 찾아 줄게요.', fame: '…명예의 전당. 단골들 이름, 다 외우고 있어요.', rules: '읽고 와요. 서로 즐거운 카페를 위한 약속이에요.', admin: '관리자 모드. 새 오픈일을 열 수 있어요.' };
+  var talk = { reserve: '성함, 날짜, 시간, 메뉴 순서예요. 10분에 두 분씩만 받아요.', mine: '다가오는 날 예약현황이에요. 성함 넣으면 내 예약도 찾아 줄게요.', fame: '…명예의 전당. 단골들 이름, 다 외우고 있어요.', rules: '읽고 와요. 서로 즐거운 카페를 위한 약속이에요.', admin: '관리자 모드. 새 오픈일을 열 수 있어요.' };
   if (talk[name] && !S.silent) say(talk[name]);
   if (name === 'fame') renderFame();
+  if (name === 'mine') { renderStatus(); refreshStatus(); }
   if (name === 'mine') { var mn = $('mineName'); if (!mn.value && S.lastName) mn.value = S.lastName; if (mn.value.trim()) loadMine(mn.value.trim()); }
   if (name === 'admin') renderAdmin();
   $('stage').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'nearest' });
@@ -1977,9 +1982,41 @@ function renderReserve() {
   rn.onchange = function () { S.lastName = rn.value.trim(); renderReserve(); if (S.lastName) say(maskN(S.lastName) + ' 선생님. ' + pick(['…기억해 둘게요.', '이름 예쁘네요. …흥.', '노란 칸이 선생님 예약이에요.'])); };
 }
 function keepName() { var n = $('rName'); if (n) S.lastName = n.value.trim(); }
+/* ═════════ 예약확인: 다가오는 영업일 예약현황 ═════════ */
+var ST = { tab: null };
+function renderStatus() {
+  var d = S.data, b = $('statusBody');
+  if (!d || !d.openDays.length) { b.innerHTML = '<h3>📋 예약현황</h3><p class="hint">다가오는 영업일이 아직 없어요. 오픈일이 정해지면 여기에 나타나요.</p>'; return; }
+  var day = d.openDays.filter(function (x) { return x.tab === ST.tab; })[0] || d.openDays[0]; ST.tab = day.tab;
+  var total = 0, taken = 0, cnt = {};
+  day.slots.forEach(function (s) { s.seats.forEach(function (x) { total++; if (x.taken) { taken++; if (x.menu) cnt[x.menu] = (cnt[x.menu] || 0) + 1; } }); });
+  var h = '<h3>📋 ' + esc(day.label) + ' 예약현황</h3>';
+  if (d.openDays.length > 1) h += '<div class="row">' + d.openDays.map(function (x, i) { return '<button class="b ' + (x.tab === day.tab ? 'on' : '') + '" data-sday="' + i + '">' + esc(x.label) + '</button>'; }).join('') + '</div>';
+  h += '<div class="row" style="justify-content:space-between"><p class="hint">예약 <b>' + taken + '</b>명 · 남은 자리 <b>' + (total - taken) + '</b>석 (전체 ' + total + '석)' +
+    (Object.keys(cnt).length ? '<br>' + Object.keys(cnt).sort(function (a, c) { return cnt[c] - cnt[a]; }).map(function (k) { return esc((MENU_ICON[k] || '☕') + ' ' + (MENU_SHORT[k] || k)) + ' ' + cnt[k]; }).join(' · ') : '') +
+    '</p><button class="b st-jump" type="button" id="stJump">🔎 내 예약확인 ↓</button></div>';
+  if (notYet(day)) h += '<div class="soon">🔒 이 날 예약은 <b>' + esc(openLabel(day.opensAt)) + '</b>부터 받아요.</div>';
+  else if (total && taken === total) h += '<div class="soon">🙏 이 날은 모두 마감됐어요. 취소가 생기면 빈자리가 다시 보여요.</div>';
+  h += '<table class="rk st-tb"><thead><tr><th>시간</th>' + (day.slots[0] ? day.slots[0].seats : [0, 0]).map(function (x, i) { return '<th>자리 ' + (i + 1) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+    day.slots.map(function (s) {
+      var full = s.seats.every(function (x) { return x.taken; });
+      return '<tr' + (full ? ' class="full"' : '') + '><td>' + esc(s.time) + '</td>' + s.seats.map(function (x) {
+        return x.taken ? '<td>' + esc(x.who) + (x.menu ? ' <small>' + esc((MENU_ICON[x.menu] || '☕') + (MENU_SHORT[x.menu] || x.menu)) + '</small>' : '') + '</td>' : '<td class="free">빈자리</td>';
+      }).join('') + '</tr>';
+    }).join('') + '</tbody></table><p class="hint">이름은 가운데 글자를 ㅇ으로 가려서 보여 드려요.</p>';
+  b.innerHTML = h;
+  b.querySelectorAll('[data-sday]').forEach(function (x) { x.onclick = function () { ST.tab = d.openDays[+x.dataset.sday].tab; renderStatus(); refreshStatus(); }; });
+  $('stJump').onclick = function () { $('mineTitle').scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'start' }); $('mineName').focus({ preventScroll: true }); };
+}
+// 화면을 열 때마다 시트의 최신 현황을 한 번 더 가져옴
+function refreshStatus() {
+  var tab = ST.tab; if (!tab) return;
+  api('getDay', tab).then(function (day) { replaceDay(day); }).catch(function () {});
+}
 function replaceDay(day) {
   var i = S.data.openDays.findIndex(function (x) { return x.tab === day.tab; });
   if (i >= 0) S.data.openDays[i] = day; if (S.day && S.day.tab === day.tab) S.day = day;
+  if ($('p-mine').classList.contains('show') && ST.tab === day.tab) renderStatus();
   if (S.data.openDays[0] && S.data.openDays[0].tab === day.tab) setGuests(Math.ceil((day.slots.length * 2 - freeSeats(day)) / 3));
 }
 function doReserve() {
